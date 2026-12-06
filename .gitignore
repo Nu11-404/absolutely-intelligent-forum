@@ -1,0 +1,31 @@
+# Dependencies & build artifacts
+node_modules/
+dist/
+
+# Local runtime state (SQLite DB, uploaded media, dev certs, deploy SSH keys & archives)
+.wrangler/
+.local/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+
+# Environment & secrets
+.env
+.env.*
+.dev.vars
+*.pem
+*.key
+
+# Logs & OS clutter
+*.log
+.DS_Store
+Thumbs.db
+
+# Unrelated host reverse-proxy configs
+deploy/nginx-antigravity.conf
+deploy/nginx-ag-limit.conf
+
+# Historical archives & experimental UI lab prototypes
+docs/archive/
+public/ui-lab/

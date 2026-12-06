@@ -1,0 +1,321 @@
+/**
+ * public/css/variables.css
+ * Absolutely Intelligent Forum · 设计令牌 —— 「蓝白复古 / 油墨铅印」
+ *
+ * 视觉基调：
+ *   · 底色为偏冷的报纸白，叠极淡的网点与横格纹，模拟旧印刷品
+ *   · 主色为老式油墨蓝，配深墨蓝文字；强调色为印章红
+ *   · 一律使用硬边（方角 + 1~2px 描边 + 硬偏移投影），不使用毛玻璃与大圆角
+ *   · 标题使用宋体族，正文使用黑体族，编号/数据使用等宽体
+ * 其余三个 CSS 与全部 JS 只允许引用本文件的变量。
+ */
+
+:root {
+  color-scheme: light;
+
+  /* ================= 颜色：纸与墨 ================= */
+  --c-bg: #eef3fb;
+  --c-bg-soft: #e5ecf8;
+  --c-surface: #ffffff;
+  --c-surface-2: #f6f9fd;
+  --c-surface-3: #e9f0fa;
+  --c-border: #c5d4e9;
+  --c-border-strong: #8ea8cf;
+  --c-line-hard: #12305f;
+
+  /* 文字 */
+  --c-ink: #12274d;
+  --c-text: #12274d;
+  --c-text-soft: #3d557f;
+  --c-text-muted: #7d8fb2;
+
+  /* 主色：油墨蓝 */
+  --c-primary: #1c47a8;
+  --c-primary-soft: #e1eafa;
+  --c-primary-strong: #12306f;
+  --c-primary-line: #a8c0e4;
+
+  /* 强调：印章红 */
+  --c-accent: #b8402f;
+  --c-accent-soft: #fbe8e5;
+
+  /* 身份四色体系（业务固定：深紫 / 粉 / 灰 / 绿） */
+  --c-developer: #5b21b6;
+  --c-developer-soft: #ece4fb;
+  --c-developer-line: #b39ae4;
+  --c-admin: #c2317a;
+  --c-admin-soft: #fbe3ef;
+  --c-admin-line: #ec9cc2;
+  --c-member: #58667d;
+  --c-member-soft: #edf0f5;
+  --c-member-line: #b9c2d1;
+  --c-custom: #14713f;
+  --c-custom-soft: #ddefe4;
+  --c-custom-line: #8cc7a4;
+
+  /* 语义色 */
+  --c-success: #14713f;
+  --c-success-soft: #ddefe4;
+  --c-warning: #9a6410;
+  --c-warning-soft: #fbefd8;
+  --c-danger: #b8402f;
+  --c-danger-soft: #fbe8e5;
+  --c-info: #1c47a8;
+
+  /* ================= 圆角（复古方角） ================= */
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+  --radius-xl: 8px;
+  --radius-pill: 999px;
+
+  /* ================= 阴影（硬偏移，印刷叠印感） ================= */
+  --shadow-xs: 1px 1px 0 rgba(18, 39, 77, 0.12);
+  --shadow-sm: 2px 2px 0 rgba(18, 39, 77, 0.14);
+  --shadow-md: 3px 3px 0 rgba(18, 39, 77, 0.16);
+  --shadow-lg: 5px 5px 0 rgba(18, 39, 77, 0.18);
+  --shadow-glow: 3px 3px 0 rgba(28, 71, 168, 0.34);
+  --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-none: none;
+
+  /* ================= 间距 ================= */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  /* ================= 动效 ================= */
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.3, 1);
+  --ease-step: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-fast: 120ms;
+  --dur-base: 220ms;
+  --dur-slow: 420ms;
+
+  /* ================= 层级 ================= */
+  --z-topbar: 40;
+  --z-drawer: 60;
+  --z-modal: 80;
+  --z-toast: 90;
+  --z-fx: 100;
+
+  /* ================= 字号 / 字体 ================= */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 15px;
+  --fs-lg: 17px;
+  --fs-xl: 21px;
+  --fs-2xl: 26px;
+  --fs-3xl: 34px;
+
+  --font-sans: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Source Han Sans SC", "Noto Sans CJK SC", system-ui, -apple-system, sans-serif;
+  --font-serif: "Songti SC", "SimSun", "Source Han Serif SC", "Noto Serif CJK SC", Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  /* 追加：管理员特殊字体（.post-font-hand / .post-font-royal 使用，非主题色） */
+  --font-hand: "Kaiti SC", "STKaiti", "KaiTi", "Segoe Script", "Songti SC", cursive;
+  --font-royal: "Songti SC", "STSong", "Source Han Serif SC", Georgia, "Times New Roman", serif;
+
+
+  /* 版面尺寸（全部随窗口流体缩放） */
+  --w-sidebar-left: clamp(168px, 12vw, 216px);
+  --w-sidebar-right: clamp(224px, 16vw, 296px);
+  --w-content-max: 1280px;
+  --h-topbar: 58px;
+  /* 追加：外壳总宽与三栏间距（layout.css 使用） */
+  --w-shell-max: 1920px;
+  --gap-layout: clamp(12px, 1.2vw, 24px);
+
+  /* 追加：JS 运行时写入的自定义属性（此处给默认值，保证 var() 始终有定义） */
+  --i: 0;           /* .stagger-item 列表交错序号 */
+  --x: 50%;         /* .ripple 墨晕圆心 X */
+  --y: 50%;         /* .ripple 墨晕圆心 Y */
+  --drift: 0px;     /* .confetti-piece 礼花横向漂移 */
+  --spin: 480deg;   /* .confetti-piece 礼花自转角度 */
+}
+
+
+/* =====================================================
+   基础重置
+   ===================================================== */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--c-text);
+  font-family: var(--font-sans);
+  font-size: var(--fs-md);
+  line-height: 1.65;
+  background-color: var(--c-bg);
+  /* 旧纸网点 + 横向格线 */
+  background-image:
+    radial-gradient(circle at 1px 1px, rgba(18, 39, 77, 0.055) 1px, transparent 0),
+    repeating-linear-gradient(0deg, transparent 0 31px, rgba(28, 71, 168, 0.045) 31px 32px);
+  background-size: 14px 14px, 100% 32px;
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* 任何窗口宽度都不出现横向滚动条（clip 不产生滚动容器，不影响 sticky） */
+  overflow-x: clip;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-weight: 700;
+  line-height: 1.32;
+  letter-spacing: 0.01em;
+  color: var(--c-ink);
+}
+
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--c-primary);
+  text-decoration: none;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+
+a:hover {
+  color: var(--c-primary-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+img,
+video,
+svg {
+  max-width: 100%;
+  display: block;
+}
+
+button {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+input,
+textarea,
+select {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--c-border);
+  margin: var(--space-4) 0;
+}
+
+code,
+kbd,
+pre,
+samp {
+  font-family: var(--font-mono);
+  font-size: 0.94em;
+}
+
+::selection {
+  background: var(--c-primary);
+  color: #fff;
+}
+
+/* 键盘可达性：统一焦点环（方角，符合复古气质） */
+:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 2px;
+}
+
+/* 复古滚动条 */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--c-border-strong) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--c-surface-2);
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--c-border-strong);
+  border: 2px solid var(--c-surface-2);
+  border-radius: 0;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--c-primary);
+}
+
+/* ================= 移动端令牌（≥1024 桌面端完全不受影响） ================= */
+/* 平板 768~1023：字号约为桌面的 90%；侧栏宽度按比例收窄（抽屉化逻辑在 layout.css） */
+@media (max-width: 1023px) {
+  :root {
+    --fs-md: 14px;
+    --fs-lg: 15.5px;
+    --fs-xl: 19px;
+    --w-sidebar-left: clamp(156px, 20vw, 192px);
+    --w-sidebar-right: clamp(208px, 27vw, 256px);
+  }
+}
+
+/* 手机竖屏 ≤767：字号整体下调一档，卡片内距各减一档 */
+@media (max-width: 767px) {
+  :root {
+    --fs-md: 14px;
+    --fs-lg: 15.5px;
+    --fs-xl: 18px;
+    --space-4: 14px;
+    --space-5: 20px;
+    --w-sidebar-left: clamp(148px, 44vw, 220px);
+    --w-sidebar-right: clamp(200px, 48vw, 272px);
+  }
+}
+
+/* 窄屏手机 ≤414：次级字号与间距再降 0.5~1px；正文保持 14px 以保证中文可读性 */
+@media (max-width: 414px) {
+  :root {
+    --fs-xs: 11px;
+    --fs-sm: 12px;
+    --fs-md: 14px;
+    --fs-lg: 15px;
+    --fs-xl: 17px;
+    --space-4: 12px;
+    --space-5: 18px;
+  }
+}

@@ -1,0 +1,39 @@
+[Unit]
+Description=Absolutely Intelligent Forum (Node + SQLite)
+Documentation=https://github.com/Nu11-404/absolutely-intelligent-forum
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=forum
+Group=forum
+WorkingDirectory=/opt/forum
+EnvironmentFile=/etc/forum/env
+ExecStart=/usr/bin/node --max-old-space-size=768 /opt/forum/server/prod.mjs
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+KillSignal=SIGTERM
+
+# 资源与安全
+LimitNOFILE=65535
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/forum
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+
+# 日志（journalctl -u forum -f）
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=forum
+
+[Install]
+WantedBy=multi-user.target

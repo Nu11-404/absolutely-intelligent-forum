@@ -1,0 +1,54 @@
+# ============================================================
+# Absolutely Intelligent Forum · Cloudflare Workers 配置
+# 本地开发: npm run dev （wrangler dev，自动使用本地 D1 / R2 模拟）
+# 线上部署: 1) 创建 D1 与 R2  2) 填入真实 id  3) npm run deploy
+# ============================================================
+
+name = "jssyxzx-forum"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+# ---------- 自定义域名（可选，国内访问建议走这条） ----------
+# 前提：该域名必须在**同一个 Cloudflare 账号**下托管（NS 已改到 Cloudflare）。
+# 填好后执行 npx wrangler deploy 即可自动建解析并签发证书，workers.dev 可保留作备用。
+# [[routes]]
+# pattern = "forum.example.com"
+# zone_name = "example.com"
+#
+# 若改用「子路径挂载」而非独立子域：
+# [[routes]]
+# pattern = "example.com/forum/*"
+# zone_name = "example.com"
+
+# ---------- 静态资源（原生 HTML/CSS/JS） ----------
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+# ---------- D1 数据库 ----------
+[[d1_databases]]
+binding = "DB"
+database_name = "jssyxzx-forum-db"
+# 请先执行：npx wrangler d1 create jssyxzx-forum-db，再将生成的 database_id 填入下方
+database_id = "YOUR_D1_DATABASE_ID"
+migrations_dir = "db"
+
+# ---------- R2 对象存储（头像 / 空间照片 / 视频） ----------
+# 账号已开通 R2（部署在 HK 节点），绑定已启用。
+# 若桶还没建：先执行 `npx wrangler r2 bucket create jssyxzx-media`，再 `npx wrangler deploy`。
+# 若某天 R2 不可用，把下面 3 行注释掉重新部署即可回退：上传接口会返回 503 MEDIA_UNAVAILABLE，
+# 其余功能（发帖/评论/公告/后台）不受影响。
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "jssyxzx-media"
+
+# ---------- 环境变量 ----------
+preview_urls = false
+
+[vars]
+ENVIRONMENT = "production"
+SITE_NAME = "Absolutely Intelligent Forum"
+# 单次上传体积上限（字节）：照片 1MB / 视频 100MB
+MAX_PHOTO_BYTES = "1048576"
+MAX_VIDEO_BYTES = "104857600"

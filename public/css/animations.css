@@ -1,0 +1,163 @@
+/**
+ * public/css/animations.css
+ * 全站动效 —— 蓝白复古 / 油墨铅印：统一弹簧曲线，动效只做位移与硬阴影变化，不做发光。
+ * 末尾提供 prefers-reduced-motion 降级（保留终点状态，禁用位移与循环动画）。
+ */
+
+/* ================= 动效类 ================= */
+.fade-in { animation: fadeIn var(--dur-base) var(--ease-out) both; }
+.fade-out { animation: fadeOut var(--dur-fast) var(--ease-out) both; }
+.slide-up { animation: slideUp var(--dur-slow) var(--ease-spring) both; }
+.slide-down { animation: slideDown var(--dur-slow) var(--ease-spring) both; }
+.pop-in { animation: popIn var(--dur-base) var(--ease-spring) both; }
+
+/* 列表交错：由 JS 写入 --i（0,1,2...），每项递增 40ms */
+.stagger-item { animation: slideUp var(--dur-slow) var(--ease-spring) both; animation-delay: calc(var(--i, 0) * 40ms); }
+
+/* 点击涟漪：铅字压印式的方形墨晕，纯 CSS 按压触发 */
+.ripple { position: relative; overflow: hidden; isolation: isolate; }
+.ripple::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background: radial-gradient(circle at var(--x, 50%) var(--y, 50%), rgba(28, 71, 168, 0.22), transparent 62%);
+  opacity: 0; transform: scale(0.4);
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-base) var(--ease-out);
+}
+.ripple:active::after {
+  opacity: 1; transform: scale(1.7);
+  transition: transform var(--dur-slow) var(--ease-out), opacity var(--dur-fast) linear;
+}
+
+/* 视图切换（document.startViewTransition 生效时接管根快照动画） */
+.view-transition-active ::view-transition-old(root) {
+  animation: fadeOut var(--dur-base) var(--ease-out) both;
+}
+.view-transition-active ::view-transition-new(root) {
+  animation: fadeIn var(--dur-slow) var(--ease-spring) both;
+}
+.view-transition-active ::view-transition-group(root) {
+  animation-duration: var(--dur-slow);
+  animation-timing-function: var(--ease-spring);
+}
+/* 不支持 View Transitions 时的降级：内容区淡入上浮 */
+.view-transition-active .content { animation: slideUp var(--dur-slow) var(--ease-spring) both; }
+
+/* ================= 关键帧 ================= */
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes fadeOut {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes slideUp {
+  from { opacity: 0; transform: translate3d(0, 14px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes slideDown {
+  from { opacity: 0; transform: translate3d(0, -14px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes popIn {
+  0% { opacity: 0; transform: scale(0.94) translate3d(0, 6px, 0); }
+  62% { opacity: 1; transform: scale(1.012) translate3d(0, 0, 0); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes shimmer {
+  0% { background-position: 200% 50%; }
+  100% { background-position: -200% 50%; }
+}
+
+@keyframes floatUp {
+  0% { opacity: 0; transform: translate(-50%, -100%) translateY(8px) scale(0.9); }
+  22% { opacity: 1; transform: translate(-50%, -100%) translateY(-6px) scale(1.04); }
+  100% { opacity: 0; transform: translate(-50%, -100%) translateY(-62px) scale(1); }
+}
+
+/* 礼花：纸片式下落，只做位移与自转，无发光 */
+@keyframes confettiFall {
+  0% { opacity: 0; transform: translate3d(0, -24px, 0) rotate(0deg); }
+  12% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(var(--drift, 0px), 78vh, 0) rotate(var(--spin, 480deg)); }
+}
+
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+/* 满级徽章：硬偏移投影的呼吸式位移（替代原发光） */
+@keyframes levelGlow {
+  0%, 100% { box-shadow: 2px 2px 0 rgba(184, 64, 47, 0.5); }
+  50% { box-shadow: 4px 4px 0 rgba(184, 64, 47, 0.28); }
+}
+
+/* ================= 降级：减少动态效果 ================= */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* 保留终点状态，避免元素停留在不可见 / 偏移位置 */
+  .fade-in,
+  .slide-up,
+  .slide-down,
+  .pop-in,
+  .stagger-item,
+  .view-transition-active .content {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+
+  .fade-out { opacity: 0 !important; }
+
+  .ripple::after { display: none; }
+
+  .exp-float { animation: fadeIn 0.01ms linear forwards !important; }
+  .confetti-piece { display: none; }
+  .route-progress.is-active { transform: scaleX(1); }
+  .route-progress.is-active::after { display: none; }
+  .badge-level.is-max { animation: none !important; box-shadow: 2px 2px 0 rgba(184, 64, 47, 0.4); }
+  .skeleton,
+  .spinner,
+  .skeleton-line,
+  .skeleton-avatar,
+  .skeleton-card { animation: none !important; }
+  .skeleton { background: var(--c-surface-3); }
+  .profile-bg { filter: none; }
+  .post-card:hover,
+  .post-card:active,
+  .stat-item:hover,
+  .stat-card:hover,
+  .timeline-item:hover,
+  .chip:hover,
+  .filter-chip:hover,
+  .btn:hover,
+  .btn:active,
+  .fab:hover,
+  .fab:active,
+  .mobile-nav-toggle:hover,
+  .mobile-nav-toggle:active,
+  .modal-close:hover,
+  .modal-close:active,
+  .profile-tab:active,
+  .admin-tab:active,
+  .side-nav-item:active,
+  .announce-collapse:active,
+  .filter-chip:active,
+  .chip:active { transform: none !important; }
+}

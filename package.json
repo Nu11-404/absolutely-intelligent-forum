@@ -1,0 +1,36 @@
+{
+  "name": "absolutely-intelligent-forum",
+  "version": "1.0.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "Absolutely Intelligent Forum — 原生 HTML/CSS/JS + Cloudflare Workers / Node 双运行时社区论坛",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Nu11-404/absolutely-intelligent-forum.git"
+  },
+  "scripts": {
+    "dev": "wrangler dev",
+    "dev:node": "node scripts/local-server.mjs",
+    "db:schema": "wrangler d1 execute jssyxzx-forum-db --local --file=./db/schema.sql",
+    "db:seed": "wrangler d1 execute jssyxzx-forum-db --local --file=./db/seed.sql",
+    "db:init": "npm run db:schema && npm run db:seed",
+    "db:sync": "node scripts/sync-remote.mjs",
+    "db:reset": "node scripts/reset-local.mjs",
+    "db:migrate:remote": "wrangler d1 execute jssyxzx-forum-db --remote --file=./db/schema.sql",
+    "db:seed:remote": "wrangler d1 execute jssyxzx-forum-db --remote --file=./db/seed.sql",
+    "db:merge:remote": "node scripts/db-merge.mjs",
+    "test": "node scripts/smoke-test.mjs",
+    "test:ui": "node scripts/render-test.mjs",
+    "check": "node scripts/check-frontend.mjs",
+    "start": "node server/prod.mjs",
+    "db:export:sqlite": "node scripts/export-d1-to-sqlite.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4",
+    "node-forge": "^1.4.3",
+    "puppeteer-core": "^25.16.0",
+    "selfsigned": "^5.5.0",
+    "wrangler": "^4.156.0"
+  }
+}
