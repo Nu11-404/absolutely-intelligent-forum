@@ -31,6 +31,21 @@ npm run db:reset
 
 ---
 
+## 部署前配置提醒（已脱敏占位符）
+
+> [!IMPORTANT]
+> 本开源仓库已对生产环境的服务器地址、域名、Cloudflare 资源 ID 及私钥等敏感配置完成脱敏，相关位置均已替换为占位符。**本地运行 `npm run dev:node` 无需修改即可直接启动**；如需正式部署到自有 VPS 或 Cloudflare，请先按需替换以下配置：
+
+| 位置 | 占位符 / 默认值 | 部署前需替换为 |
+|---|---|---|
+| [`wrangler.toml`](./wrangler.toml) | `database_id = "YOUR_D1_DATABASE_ID"` | 执行 `npx wrangler d1 create` 生成的真实 D1 ID（仅 Cloudflare Workers 部署需要） |
+| [`deploy/nginx-aif.conf`](./deploy/nginx-aif.conf) / [`deploy/provision.sh`](./deploy/provision.sh) | `forum.example.com` | 你自己的站点域名及对应 TLS 证书路径 |
+| [`deploy/upload.ps1`](./deploy/upload.ps1) / [`deploy/sync-db.ps1`](./deploy/sync-db.ps1) | `-Server` / `$env:AIF_DEPLOY_SERVER` | 通过 `-Server <YOUR_SERVER_IP>` 参数或设置环境变量 `AIF_DEPLOY_SERVER` 指定目标 VPS，SSH 私钥默认读取 `.local/deploy-sync/ssh/`（已加入 `.gitignore`，不会入库） |
+| [`db/seed.sql`](./db/seed.sql) | `founder01` ~ `founder05` / `Init@2026` | 首次上线后请务必登录修改所有创始开发者默认密码 |
+| 开发者后台 → AI 审核 | `api_key` 为空（默认关闭） | 如需启用自动内容审核，请在上线后于后台手动填入模型 API Key |
+
+---
+
 ## 常用脚本与测试
 
 | 命令 | 说明 |
@@ -40,7 +55,7 @@ npm run db:reset
 | `npm run check` | 前端 47 模块静态依赖与 `index.html` 结构检查 |
 | `npm test` | 后端 127 项端到端全链路冒烟测试（`scripts/smoke-test.mjs`） |
 | `npm run test:ui` | 前端 76 项 V5 + 经典双主题渲染测试（`scripts/render-test.mjs`） |
-| `.\deploy\upload.ps1` | 一键打包、在线备份线上库、预压缩 `.gz` 并发布到香港 VPS |
+| `.\deploy\upload.ps1 -Server <IP>` | 一键打包、在线备份线上库、预压缩 `.gz` 并发布到自有 VPS |
 
 ---
 
