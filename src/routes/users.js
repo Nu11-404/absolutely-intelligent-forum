@@ -14,6 +14,8 @@ import { normalizeCodeNumber } from '../utils/idGenerator.js';
 import { sanitizeSpeechFrame } from '../utils/speechFrame.js';
 
 const PHOTO_MAX_BYTES = 1024 * 1024;
+const STICKER_MAX_BYTES = 1024 * 1024;
+const MAX_USER_STICKERS = 150;
 const VIDEO_MAX_BYTES = 100 * 1024 * 1024;
 const VIDEO_MAX_DURATION = 60;
 const MAX_MOMENT_PHOTOS = 9;
@@ -204,7 +206,32 @@ async function saveUpload(env, folder, user, file, maxBytes, allowedMimes, allow
   return { key, url: `${MEDIA_PATH}${key}`, size };
 }
 
-/** POST /api/upload/photo | video | avatar */
+let stickersTableReady = false;
+async function ensureStickersTable(db) {
+  if (stickersTableReady) return;
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS user_stickers (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      name TEXT DEFAULT '',
+      url TEXT NOT NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_user_stickers_user ON user_stickers(user_id, created_at DESC, id DESC);
+  `);
+  stickersTableReady = true;
+}
+
+function serializeSticker(row) {
+  return {
+    id: Number(row.id),
+    name: row.name || '',
+    url: row.url || '',
+    created_at: row.created_at
+  };
+}
+
+/** POST /api/upload/photo | video | avatar | sticker */
 async function handleUpload(request, env, ctx, kind) {
   const me = requireUser(ctx.user);
   const form = await readForm(request);
@@ -221,6 +248,37 @@ async function handleUpload(request, env, ctx, kind) {
   }
 
   if (!ALLOWED_IMAGE_MIMES.has(contentType)) throw badRequest('仅支持上传 JPG / PNG / WebP / GIF / AVIF 图片文件', 'INVALID_FILE_TYPE');
+
+  if (kind === 'sticker') {
+    await ensureStickersTable(ctx.db);
+    const total = await countValue(ctx.db, 'SELECT COUNT(*) AS value FROM user_stickers WHERE user_id = ?', me.id);
+    if (total >= MAX_USER_STICKERS) {
+      throw badRequest(`最多可收藏 ${MAX_USER_STICKERS} 个自定义表情，请先清理部分表情`, 'STICKER_LIMIT_REACHED');
+    }
+    const rawName = form.get('name');
+    const cleanName = typeof rawName === 'string'
+      ? clampText(rawName, '表情名称', 30)
+      : String(file.name || '').replace(/\.[^.]+$/, '').trim().slice(0, 30);
+    const saved = await saveUpload(env, 'stickers', me, file, STICKER_MAX_BYTES, ALLOWED_IMAGE_MIMES, ALLOWED_IMAGE_EXTS);
+    const res = await run(
+      ctx.db,
+      'INSERT INTO user_stickers (user_id, name, url) VALUES (?, ?, ?)',
+      me.id, cleanName, saved.url
+    );
+    const newId = res && res.meta ? res.meta.last_row_id : null;
+    const row = newId
+      ? await first(ctx.db, 'SELECT * FROM user_stickers WHERE id = ?', newId)
+      : await first(ctx.db, 'SELECT * FROM user_stickers WHERE user_id = ? ORDER BY id DESC LIMIT 1', me.id);
+    ctx.waitUntil(reviewContent(ctx.env, ctx.db, {
+      targetType: 'sticker',
+      targetId: row && row.id,
+      userId: me.id,
+      text: cleanName || '用户自定义表情包',
+      images: [saved.url]
+    }).catch(() => {}));
+    return created({ sticker: serializeSticker(row), url: saved.url, size: saved.size });
+  }
+
   const saved = await saveUpload(env, kind === 'avatar' ? 'avatars' : 'photos', me, file, PHOTO_MAX_BYTES, ALLOWED_IMAGE_MIMES, ALLOWED_IMAGE_EXTS);
   if (kind === 'avatar') {
     await updateUser(ctx.db, me.id, ['avatar_url'], [saved.url]);
@@ -647,6 +705,53 @@ async function setFollow(ctx, rawCode, follow) {
   const relation = await followState(ctx.db, me.id, target.id);
   return ok({ following: relation.isFollowing, isFriend: relation.isFriend });
 }
+/** GET /api/users/me/stickers —— 获取本人自定义表情包 */
+async function listMyStickers(ctx) {
+  const me = requireUser(ctx.user);
+  await ensureStickersTable(ctx.db);
+  const rows = await all(
+    ctx.db,
+    'SELECT * FROM user_stickers WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?',
+    me.id, MAX_USER_STICKERS
+  );
+  return ok({ items: ((rows && rows.results) || []).map(serializeSticker), maxCount: MAX_USER_STICKERS });
+}
+
+/** POST /api/users/me/stickers —— 收藏已有表情链接到我的表情包 */
+async function collectSticker(request, ctx) {
+  const me = requireUser(ctx.user);
+  await ensureStickersTable(ctx.db);
+  const body = await readJson(request);
+  const url = assertSafeMediaUrl(body.url, '表情包地址');
+  if (!url) throw badRequest('表情包地址不能为空', 'STICKER_URL_REQUIRED');
+  const name = clampText(body.name, '表情名称', 30);
+  const existing = await first(ctx.db, 'SELECT * FROM user_stickers WHERE user_id = ? AND url = ? LIMIT 1', me.id, url);
+  if (existing) return ok({ sticker: serializeSticker(existing), existed: true });
+  const total = await countValue(ctx.db, 'SELECT COUNT(*) AS value FROM user_stickers WHERE user_id = ?', me.id);
+  if (total >= MAX_USER_STICKERS) {
+    throw badRequest(`最多可收藏 ${MAX_USER_STICKERS} 个自定义表情，请先清理部分表情`, 'STICKER_LIMIT_REACHED');
+  }
+  const res = await run(ctx.db, 'INSERT INTO user_stickers (user_id, name, url) VALUES (?, ?, ?)', me.id, name, url);
+  const newId = res && res.meta ? res.meta.last_row_id : null;
+  const row = newId
+    ? await first(ctx.db, 'SELECT * FROM user_stickers WHERE id = ?', newId)
+    : await first(ctx.db, 'SELECT * FROM user_stickers WHERE user_id = ? ORDER BY id DESC LIMIT 1', me.id);
+  return created({ sticker: serializeSticker(row), existed: false });
+}
+
+/** DELETE /api/users/me/stickers/:id —— 删除我的表情包 */
+async function deleteMySticker(ctx, rawId) {
+  const me = requireUser(ctx.user);
+  await ensureStickersTable(ctx.db);
+  const id = Number.parseInt(String(rawId || ''), 10);
+  if (!Number.isFinite(id) || id <= 0) throw badRequest('表情 ID 不合法', 'INVALID_STICKER_ID');
+  const row = await first(ctx.db, 'SELECT * FROM user_stickers WHERE id = ?', id);
+  if (!row) throw notFound('表情不存在', 'STICKER_NOT_FOUND');
+  if (Number(row.user_id) !== Number(me.id)) throw forbidden('只能删除自己的表情包', 'FORBIDDEN');
+  await run(ctx.db, 'DELETE FROM user_stickers WHERE id = ?', id);
+  return ok({ deleted: true });
+}
+
 /* ------------------------------- 路由分发 ------------------------------- */
 async function handleMe(request, ctx, method, segments) {
   const tail = segments.slice(1).join('/');
@@ -658,6 +763,9 @@ async function handleMe(request, ctx, method, segments) {
   if (method === 'POST' && tail === 'checkin') return checkin(ctx);
   if (method === 'POST' && tail === 'moments') return createMoment(request, ctx);
   if (method === 'DELETE' && segments.length === 3 && segments[1] === 'moments') return deleteMoment(ctx, segments[2]);
+  if (method === 'GET' && tail === 'stickers') return listMyStickers(ctx);
+  if (method === 'POST' && tail === 'stickers') return collectSticker(request, ctx);
+  if (method === 'DELETE' && segments.length === 3 && segments[1] === 'stickers') return deleteMySticker(ctx, segments[2]);
   if (method === 'GET' && (tail === 'following' || tail === 'followers' || tail === 'friends')) {
     return meRelations(ctx, tail);
   }
@@ -675,7 +783,7 @@ export async function handle(request, env, ctx, path, url) {
   if (ctx.base === '/api/upload') {
     const segments = splitPath(path);
     if (method !== 'POST' || segments.length !== 1) return null;
-    if (['photo', 'video', 'avatar'].includes(segments[0])) return handleUpload(request, env, ctx, segments[0]);
+    if (['photo', 'video', 'avatar', 'sticker'].includes(segments[0])) return handleUpload(request, env, ctx, segments[0]);
     return null;
   }
   if (ctx.base !== '/api/users') return null;

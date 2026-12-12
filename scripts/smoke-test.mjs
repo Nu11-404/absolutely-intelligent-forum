@@ -738,6 +738,58 @@ try {
   check('后台总览接口包含待审 AI 拦截数 pendingModeration',
     overviewAfter.status === 200 && typeof overviewAfter.json?.data?.pendingModeration === 'number',
     JSON.stringify(overviewAfter.json?.data || {}).slice(0, 220));
+
+  /* ---------------- 19. 微信风格自定义表情包（upload/sticker & me/stickers） ---------------- */
+  group('19. 自定义表情包（微信风格上传/收藏/删除）');
+
+  const stInit = await bob.get('/api/users/me/stickers');
+  check('新用户初始表情包列表为空', stInit.status === 200 && Array.isArray(stInit.json?.data?.items) && stInit.json.data.items.length === 0,
+    JSON.stringify(stInit.json?.data));
+
+  const tinyPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+    'base64'
+  );
+  const stFd = new FormData();
+  stFd.append('file', new Blob([tinyPng], { type: 'image/png' }), 'happy-cat.png');
+  stFd.append('name', '开心猫猫');
+  const stUpRes = await bob.call('POST', '/api/upload/sticker', { form: stFd });
+  const uploadedSticker = stUpRes.json?.data?.sticker;
+  check('上传自定义表情包成功（201 且存入 /api/media/stickers/）',
+    stUpRes.status === 201 && Boolean(uploadedSticker?.id) && String(uploadedSticker?.url || '').startsWith('/api/media/stickers/') && uploadedSticker?.name === '开心猫猫',
+    JSON.stringify(stUpRes.json?.data || stUpRes.json));
+
+  const stMediaRes = await guest.get(uploadedSticker.url);
+  check('表情包媒体流可读（GET /api/media/stickers/...）',
+    stMediaRes.status === 200,
+    `status=${stMediaRes.status}`);
+
+  const stListAfter = await bob.get('/api/users/me/stickers');
+  check('我的表情包列表包含刚上传的表情',
+    stListAfter.status === 200 && (stListAfter.json?.data?.items || []).some((s) => s.id === uploadedSticker.id),
+    JSON.stringify(stListAfter.json?.data));
+
+  const stCollect1 = await dev.post('/api/users/me/stickers', { url: uploadedSticker.url, name: '收藏的猫猫' });
+  const stCollect2 = await dev.post('/api/users/me/stickers', { url: uploadedSticker.url, name: '收藏的猫猫' });
+  check('他人可一键收藏表情且重复收藏自动去重',
+    stCollect1.status === 201 && stCollect1.json?.data?.existed === false
+      && stCollect2.status === 200 && stCollect2.json?.data?.existed === true,
+    `c1=${stCollect1.status}/${stCollect1.json?.data?.existed}, c2=${stCollect2.status}/${stCollect2.json?.data?.existed}`);
+
+  const stBadUrl = await dev.post('/api/users/me/stickers', { url: 'javascript:alert(1)' });
+  check('非法表情包地址被拒绝（400 INVALID_MEDIA_URL）',
+    stBadUrl.status === 400 && stBadUrl.json?.error?.code === 'INVALID_MEDIA_URL',
+    `status=${stBadUrl.status}, code=${stBadUrl.json?.error?.code}`);
+
+  const stCrossDel = await dev.del(`/api/users/me/stickers/${uploadedSticker.id}`);
+  check('禁止删除他人表情包（403 FORBIDDEN）',
+    stCrossDel.status === 403 && stCrossDel.json?.error?.code === 'FORBIDDEN',
+    `status=${stCrossDel.status}`);
+
+  const stOwnerDel = await bob.del(`/api/users/me/stickers/${uploadedSticker.id}`);
+  check('本人删除自定义表情包成功',
+    stOwnerDel.status === 200 && stOwnerDel.json?.data?.deleted === true,
+    `status=${stOwnerDel.status}`);
 } catch (error) {
   check('测试执行未抛异常', false, error && error.stack ? error.stack.split('\n').slice(0, 4).join(' | ') : String(error));
 }

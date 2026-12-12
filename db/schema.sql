@@ -419,3 +419,15 @@ CREATE TABLE IF NOT EXISTS system_notifications (
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_sys_notif_user ON system_notifications(user_id, is_read, created_at DESC);
+
+-- ============================================================
+-- 22. 用户自定义表情包（类似微信收藏/上传表情）
+-- ============================================================
+CREATE TABLE IF NOT EXISTS user_stickers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    name TEXT DEFAULT '',
+    url TEXT NOT NULL,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_user_stickers_user ON user_stickers(user_id, created_at DESC, id DESC);

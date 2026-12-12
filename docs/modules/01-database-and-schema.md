@@ -56,6 +56,7 @@ AIF 在代码层面同时兼容 **SQLite（香港 VPS 生产 / 本地开发）**
 | `post_likes` | `(post_id, user_id) PK` | 帖子点赞去重表（取消点赞时删除行，但经验去重依赖 `exp_logs`） |
 | `exp_logs` | `id PK` | 经验流水账本：`user_id`、`action_type`（`checkin`/`comment`/`like`/`post`/`admin_grant`）、`exp_gained`、`action_date`（`YYYY-MM-DD`，东八区）、`source_id`、`granted_by`、`remark` |
 | `space_moments` | `id PK` | 个人空间动态：`user_id`、`text_content`、`photos_json`（≤9 张）、`video_url`、`video_duration`（≤60s）、`is_deleted` |
+| `user_stickers` | `id PK` | 微信风格用户自定义/收藏表情包：`user_id`、`name`、`url`、`created_at`（单用户上限 150 个） |
 | `follows` | `(follower_id, following_id) PK` | 关注关系表；**双向关注自动判定为好友**（无独立好友表） |
 | `announcements` | `id PK` | 公告表：`author_id`、`board_id`（NULL 表示全站/年级公告）、`scope_type`（`board`/`grade_level`）、`status`（`pending`/`published`/`rejected`/`deleted`）、`is_pinned`、`reviewed_by`、`reject_reason` |
 | `interaction_reads` | `user_id PK` | 互动通知已读水位 `last_read_at`（评论/回复/点赞/关注通知由业务表实时推导，零通知表膨胀） |

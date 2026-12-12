@@ -11,6 +11,7 @@ import {
   node, apiGet, apiPost, reportError, celebrate, resolveMentionIds, emptyState
 } from './common.js';
 import { buildQuoteCard } from './postComments.js';
+import { createStickerPopover, insertAtCursor } from '../components/stickerPicker.js';
 
 const MAX_LENGTH = 1000;
 
@@ -50,7 +51,23 @@ export function createComposer(options = {}) {
   const hint = node('div', { class: 'form-hint' }, '回复他人时自动生成引用卡片，@ 提及会高亮显示');
   const counter = node('div', { class: 'form-hint' }, `0 / ${MAX_LENGTH}`);
   const mentionButton = node('button', { class: 'btn btn-soft btn-sm', type: 'button' }, '＋ @提及');
+  const stickerButton = node('button', { class: 'btn btn-soft btn-sm', type: 'button' }, '😊 表情包');
   const submitButton = node('button', { class: 'btn btn-primary btn-sm', type: 'button' }, '发表评论');
+  const stickerPopover = createStickerPopover({
+    isLoggedIn: () => Boolean(store.user),
+    onRequireLogin: () => openLoginModal(),
+    onPickSticker: (_st, token) => {
+      const sep = textarea.value && !textarea.value.endsWith(' ') && !textarea.value.endsWith('\n') ? ' ' : '';
+      insertAtCursor(textarea, `${sep}${token} `);
+      counter.textContent = `${textarea.value.length} / ${MAX_LENGTH}`;
+      stickerPopover.close();
+    },
+    onPickEmoji: (emoji) => {
+      insertAtCursor(textarea, emoji);
+      counter.textContent = `${textarea.value.length} / ${MAX_LENGTH}`;
+    }
+  });
+  stickerButton.addEventListener('click', () => stickerPopover.toggle());
 
   // 内联可折叠 @提及 搜索面板
   const mentionSearchInput = node('input', {
@@ -252,7 +269,8 @@ export function createComposer(options = {}) {
   body.appendChild(mentionChipSlot);
   body.appendChild(hint);
   body.appendChild(counter);
-  body.appendChild(node('div', { class: 'action-group' }, [mentionButton, submitButton]));
+  body.appendChild(node('div', { class: 'action-group' }, [mentionButton, stickerButton, submitButton]));
+  body.appendChild(stickerPopover.element);
   body.appendChild(mentionPanel);
 
   return {

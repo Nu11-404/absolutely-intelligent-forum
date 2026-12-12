@@ -49,9 +49,16 @@ export function looksLikeMarkdown(text) {
     || /\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)|~~[^~]+~~/.test(String(text || ''));
 }
 
-/** 纯文本降级渲染（vendor 缺失时） */
+/** 纯文本降级渲染（vendor 缺失时，仍保留自定义表情渲染） */
 function fallbackRender(source) {
   return escapeHtml(source)
+    .replace(/!\[sticker(?::([^\]]*))?\]\(([^)\s]+)\)/gi, (match, label, rawUrl) => {
+      const url = String(rawUrl || '').trim();
+      if (!((url.startsWith('/') && !url.startsWith('//')) || /^https?:\/\//i.test(url))) return match;
+      const safe = url.replace(/[\\"'()<>\s]/g, '');
+      const alt = label ? `sticker:${label}` : 'sticker';
+      return `<img class="aif-sticker-img" src="${escapeHtml(safe)}" alt="${escapeHtml(alt)}" loading="lazy" />`;
+    })
     .replace(/@([A-Za-z0-9_\u4e00-\u9fa5-]{1,20})/g, '<span class="mention">@$1</span>')
     .replace(/\r?\n/g, '<br />');
 }
@@ -105,12 +112,18 @@ function applySubSup(root) {
   }
 }
 
-/** 图片懒加载 + 点击放大标记（实际灯箱由 richText 绑定） */
+/** 图片懒加载 + 点击放大标记（表情包自动识别为紧凑 .aif-sticker-img） */
 function decorateImages(root) {
   root.querySelectorAll('img').forEach((img) => {
     img.setAttribute('loading', 'lazy');
     img.setAttribute('decoding', 'async');
-    img.classList.add('md-zoomable');
+    const alt = String(img.getAttribute('alt') || '').trim().toLowerCase();
+    const src = String(img.getAttribute('src') || '');
+    if (alt === 'sticker' || alt.startsWith('sticker:') || src.includes('/api/media/stickers/')) {
+      img.classList.add('aif-sticker-img');
+    } else {
+      img.classList.add('md-zoomable');
+    }
   });
 }
 

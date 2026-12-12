@@ -1,6 +1,6 @@
 # Absolutely Intelligent Forum（AIF）· 项目交接总索引（INDEX）
 
-> **版本**：`v1.0.0`（公测就绪版）  
+> **版本**：`v1.2.0`（公测就绪版）  
 > **部署形态**：自有 VPS（Nginx + Node 22+ SQLite）或 Cloudflare Workers + D1 + R2
 
 本仓库采用**零框架、零构建、零外部 CDN**的原生架构：后端遵循 Cloudflare Workers / D1 / R2 标准接口，并通过内置零依赖 Node 垫片（`node:sqlite` + 磁盘存储）直接运行于香港 VPS；前端采用原生 ES Modules，支持 **V5「纸墨专栏 2.0」（默认）** 与 **经典蓝白复古版** 双主题无刷新切换。

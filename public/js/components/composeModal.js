@@ -9,8 +9,13 @@ import { api } from '../api/client.js';
 import { store } from '../app.js';
 import { toastSuccess, showExpResult } from './toast.js';
 import { openModal, closeTopModal, field, showFormError, hideFormError } from './modalCore.js';
+import { confirmDialog } from './modal.js';
 import { compressImageFile, formatBytes } from '../utils/media.js';
 import { renderMarkdown } from '../utils/markdown.js';
+import {
+  postDraftKey, saveDraft, loadDraft, clearDraft, isDraftDirty, formatDraftClock
+} from '../utils/drafts.js';
+import { createStickerPopover, insertAtCursor } from './stickerPicker.js';
 
 /** 仅管理员 / 开发者可发帖的分区名（「精华」由系统按「加精」自动汇聚） */
 const BLOCKED_BOARD_NAMES = ['精华'];
@@ -172,11 +177,30 @@ export function openComposeModal({
   const selectedBoardId = matchedDefault ? defaultBoardId : (hasPostableBoard && boardList.length ? boardList[0].id : null);
 
   const selectedFontStyle = isEdit ? String(editPost.font_style || '') : '';
+  const serverDisableMd = isEdit ? Boolean(editPost.disable_markdown) : false;
+  const serverImages = isEdit ? parseImageList(editPost.images) : [];
+  const draftKey = postDraftKey({
+    userId: store.user && store.user.id,
+    editPostId: isEdit ? editPost.id : null
+  });
+  const baseline = isEdit ? {
+    title: String(editPost.title || ''),
+    content: String(editPost.content || ''),
+    disableMarkdown: serverDisableMd,
+    fontStyle: selectedFontStyle,
+    images: serverImages.slice()
+  } : null;
+  const savedDraft = loadDraft(draftKey);
+  const restoredDraft = savedDraft && isDraftDirty(savedDraft, baseline) ? savedDraft : null;
+
   const state = {
-    images: isEdit ? parseImageList(editPost.images) : [],
+    images: restoredDraft && Array.isArray(restoredDraft.images) ? restoredDraft.images.slice() : serverImages.slice(),
     mentions: [],
     uploading: 0
   };
+  let submittedOk = false;
+  let draftInterval = null;
+  let onBeforeUnload = null;
   const errorBox = el('div', { class: 'form-error hidden' });
   // 候选分区 → option 规格：可发的正常可选；「更新日志」对所有人渲染但禁用；其余不可发的不渲染
   const candidates = collectCandidateBoards(boards);
@@ -210,7 +234,7 @@ export function openComposeModal({
         selected: String(spec.id) === String(selectedBoardId)
       }, spec.label)))
     : [el('option', { value: '' }, '暂无可发帖的分区')]);
-  const initDisableMd = isEdit ? Boolean(editPost.disable_markdown) : false;
+  const initDisableMd = restoredDraft ? Boolean(restoredDraft.disableMarkdown) : serverDisableMd;
   const MD_PLACEHOLDER = '支持 Markdown：# 标题、**粗体**、- 列表、> 引用、`代码`';
   const PLAIN_PLACEHOLDER = '纯文本模式：不解析 Markdown / 公式 / 代码块，空格缩进与换行将原样保留…';
   const MD_HINT = '支持 Markdown（工具栏可加粗 / 标题 / 列表 / 引用 / 代码 / 链接 / 图片，内置预览）；可使用 @ 提及他人';
@@ -231,7 +255,13 @@ export function openComposeModal({
     rows: '8',
     placeholder: initDisableMd ? PLAIN_PLACEHOLDER : MD_PLACEHOLDER
   });
-  if (isEdit) {
+  if (restoredDraft) {
+    titleInput.value = String(restoredDraft.title || '');
+    contentInput.value = String(restoredDraft.content || '');
+    if (!isEdit && restoredDraft.boardId && postableIds.indexOf(Number(restoredDraft.boardId)) >= 0) {
+      boardSelect.value = String(restoredDraft.boardId);
+    }
+  } else if (isEdit) {
     titleInput.value = String(editPost.title || '');
     contentInput.value = String(editPost.content || '');
   }
@@ -286,6 +316,9 @@ export function openComposeModal({
         // 预览复用站内渲染管线（marked + DOMPurify），与帖子实际渲染完全一致且已消毒
         previewRender: (plainText) => renderMarkdown(plainText)
       });
+      if (easyMDE && easyMDE.codemirror && typeof easyMDE.codemirror.on === 'function') {
+        easyMDE.codemirror.on('change', () => scheduleDraftSave());
+      }
     } catch (error) {
       console.error('[composeModal] EasyMDE 初始化失败，回退原生输入框:', error);
       easyMDE = null;
@@ -310,6 +343,37 @@ export function openComposeModal({
     contentInput.value = currentText;
   }
 
+  const draftStatus = el('span', { class: 'aif-draft-status' },
+    restoredDraft ? '已恢复本地草稿 (' + formatDraftClock(restoredDraft.updatedAt) + ')' : '支持本地实时自动保存草稿');
+
+  function readDraftSnapshot() {
+    return {
+      title: String(titleInput.value || ''),
+      content: readContent(),
+      boardId: !isEdit && boardSelect.value ? Number(boardSelect.value) : null,
+      disableMarkdown: Boolean(disableMdInput.checked),
+      fontStyle: selectedFontStyle,
+      images: state.images.slice()
+    };
+  }
+
+  function flushDraftNow() {
+    if (submittedOk) return;
+    const snap = readDraftSnapshot();
+    if (!isDraftDirty(snap, baseline)) {
+      clearDraft(draftKey);
+      draftStatus.textContent = '支持本地实时自动保存草稿';
+      return;
+    }
+    const saved = saveDraft(draftKey, snap);
+    if (saved) draftStatus.textContent = '✓ 已自动保存草稿 ' + formatDraftClock(saved.updatedAt);
+  }
+  const scheduleDraftSave = debounce(flushDraftNow, 350);
+
+  titleInput.addEventListener('input', scheduleDraftSave);
+  contentInput.addEventListener('input', scheduleDraftSave);
+  boardSelect.addEventListener('change', scheduleDraftSave);
+
   disableMdInput.addEventListener('change', () => {
     const plain = Boolean(disableMdInput.checked);
     contentInput.placeholder = plain ? PLAIN_PLACEHOLDER : MD_PLACEHOLDER;
@@ -319,7 +383,35 @@ export function openComposeModal({
     } else {
       void mountEditor();
     }
+    scheduleDraftSave();
   });
+
+  const stickerToggleBtn = el('button', { class: 'btn btn-soft btn-sm', type: 'button' }, '😊 表情包');
+  const stickerPopover = createStickerPopover({
+    isLoggedIn: () => Boolean(store.user),
+    onPickSticker: (_st, token) => {
+      const cur = readContent();
+      const sep = cur && !cur.endsWith(' ') && !cur.endsWith('\n') ? ' ' : '';
+      if (easyMDE && easyMDE.codemirror) {
+        easyMDE.codemirror.replaceSelection(sep + token + ' ');
+        easyMDE.codemirror.focus();
+      } else {
+        insertAtCursor(contentInput, sep + token + ' ');
+      }
+      stickerPopover.close();
+      scheduleDraftSave();
+    },
+    onPickEmoji: (emoji) => {
+      if (easyMDE && easyMDE.codemirror) {
+        easyMDE.codemirror.replaceSelection(emoji);
+        easyMDE.codemirror.focus();
+      } else {
+        insertAtCursor(contentInput, emoji);
+      }
+      scheduleDraftSave();
+    }
+  });
+  stickerToggleBtn.addEventListener('click', () => stickerPopover.toggle());
   const uploadHint = el('div', { class: 'form-hint' },
     state.images.length ? '已上传 ' + state.images.length + '/9 张' : '最多 9 张，单张不超过 1MB');
   const fileInput = el('input', { class: 'input', type: 'file', accept: 'image/*', multiple: true });
@@ -356,6 +448,7 @@ export function openComposeModal({
         onClick: () => {
           state.images.splice(index, 1);
           renderPhotos();
+          scheduleDraftSave();
         }
       }, '×'));
       photoGrid.appendChild(cell);
@@ -461,7 +554,10 @@ export function openComposeModal({
               uploadStatus.textContent = '正在上传（' + (state.images.length + 1) + '/9）…' + percent + '%';
             }
           });
-          if (data && data.url) state.images.push(data.url);
+          if (data && data.url) {
+            state.images.push(data.url);
+            scheduleDraftSave();
+          }
           renderPhotos();
         } catch (error) {
           showFormError(errorBox, error && error.message ? error.message : '图片上传失败');
@@ -544,8 +640,10 @@ export function openComposeModal({
         };
         if (selectedFontStyle) payload.font_style = selectedFontStyle;
         const data = await api.patch('/api/posts/' + editPost.id, payload);
+        submittedOk = true;
+        clearDraft(draftKey);
         writeContent('');
-        closeTopModal();
+        closeTopModal({ force: true });
         toastSuccess('帖子已更新');
         if (typeof onUpdated === 'function') onUpdated((data && data.post) ? data.post : data);
         return;
@@ -558,8 +656,10 @@ export function openComposeModal({
         images: state.images.slice(),
         mentions: state.mentions.map((item) => item.id)
       });
+      submittedOk = true;
+      clearDraft(draftKey);
       writeContent('');
-      closeTopModal();
+      closeTopModal({ force: true });
       toastSuccess('发布成功');
       if (data && data.exp) showExpResult(data.exp, null);
       if (typeof onCreated === 'function') onCreated(data);
@@ -572,26 +672,85 @@ export function openComposeModal({
   }
 
   const formFields = [];
+  if (restoredDraft) {
+    const discardBtn = el('button', {
+      class: 'btn btn-ghost btn-sm',
+      type: 'button',
+      onClick: () => {
+        clearDraft(draftKey);
+        titleInput.value = isEdit ? String(editPost.title || '') : '';
+        writeContent(isEdit ? String(editPost.content || '') : '');
+        disableMdInput.checked = serverDisableMd;
+        state.images = serverImages.slice();
+        renderPhotos();
+        draftBanner.remove();
+        draftStatus.textContent = isEdit ? '已还原原帖内容' : '草稿已清空';
+      }
+    }, isEdit ? '还原原文' : '清空草稿');
+    const draftBanner = el('div', { class: 'aif-draft-bar' }, [
+      el('span', null, '📝 已自动恢复上次未发布的草稿（' + formatDraftClock(restoredDraft.updatedAt) + ' 保存）'),
+      discardBtn
+    ]);
+    formFields.push(draftBanner);
+  }
   if (!isEdit) formFields.push(el('div', { class: 'form-row' }, [field('版块', boardSelect)]));
   formFields.push(
     field('标题', titleInput),
-    field('正文', el('div', null, [disableMdToggle, contentInput, contentHint])),
+    field('正文', el('div', null, [
+      disableMdToggle,
+      contentInput,
+      el('div', { class: 'flex flex-wrap gap-2 mt-2' }, [stickerToggleBtn]),
+      stickerPopover.element,
+      contentHint
+    ])),
     field('配图', el('div', null, [fileInput, uploadStatus, uploadHint, photoGrid])),
     field('@提及', el('div', null, [mentionInput, mentionResults, mentionChips]),
       '点击搜索结果即可提及，发布时会写入 mentions 列表'),
     errorBox
   );
   const body = el('div', { class: 'form' }, formFields);
-  const footer = el('div', { class: 'flex gap-2' }, [
+  const footer = el('div', { class: 'flex gap-2', style: 'width:100%;align-items:center' }, [
+    draftStatus,
     el('button', { class: 'btn btn-ghost', type: 'button', onClick: () => closeTopModal() }, '取消'),
     submitBtn
   ]);
+  draftInterval = setInterval(() => {
+    if (!submittedOk && isDraftDirty(readDraftSnapshot(), baseline)) flushDraftNow();
+  }, 5000);
+  if (draftInterval && typeof draftInterval.unref === 'function') draftInterval.unref();
+  onBeforeUnload = (event) => {
+    if (submittedOk) return;
+    const snap = readDraftSnapshot();
+    if (!isDraftDirty(snap, baseline)) return;
+    saveDraft(draftKey, snap);
+    event.preventDefault();
+    event.returnValue = '内容尚未发布，确认离开？';
+  };
+  window.addEventListener('beforeunload', onBeforeUnload);
+
   modalHandle = openModal({
     title: isEdit ? '编辑帖子' : '发布新帖',
     body,
     footer,
     size: 'lg',
-    onClose: () => destroyEditor()
+    beforeClose: async () => {
+      if (submittedOk) return true;
+      const snap = readDraftSnapshot();
+      if (!isDraftDirty(snap, baseline)) return true;
+      saveDraft(draftKey, snap);
+      return confirmDialog({
+        title: '确认离开编辑页？',
+        message: '内容尚未发布，确认离开？（当前草稿已自动保存在本地，下次进入将自动恢复）',
+        confirmText: '确认离开',
+        cancelText: '继续编辑',
+        danger: true
+      });
+    },
+    onClose: () => {
+      if (draftInterval) { clearInterval(draftInterval); draftInterval = null; }
+      if (onBeforeUnload) { window.removeEventListener('beforeunload', onBeforeUnload); onBeforeUnload = null; }
+      destroyEditor();
+    }
   });
   if (!disableMdInput.checked) void mountEditor();
   return modalHandle;

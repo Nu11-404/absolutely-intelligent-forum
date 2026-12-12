@@ -572,6 +572,131 @@ try {
   check('双主题热切换通过', false, error.message);
 }
 
+/* ---------------- 草稿自动保存、离开确认、路由栈优化、深色/自定义CSS、表情包 ---------------- */
+try {
+  await visitV5('广场准备验证草稿/路由/外观/表情包', '/', /纸墨专栏|广场/);
+
+  // 1. 发帖草稿自动保存 + 离开二次确认 + 重新进入自动恢复
+  v5Root.querySelector('#top-compose-btn').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(120);
+  let v5Modal = document.getElementById('v5-modal-root');
+  const tIn = v5Modal.querySelector('#comp-title');
+  const cIn = v5Modal.querySelector('#comp-content');
+  tIn.value = '自动保存草稿验证标题';
+  tIn.dispatchEvent(new window.Event('input', { bubbles: true }));
+  cIn.value = '这是尚未发布的草稿正文 ![sticker:测试](/api/media/stickers/demo.png)';
+  cIn.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await sleep(450);
+
+  // 打开表情包面板并检查标签与渲染预览
+  v5Modal.querySelector('#comp-sticker-btn').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(120);
+  const stPop = v5Modal.querySelector('.aif-sticker-popover');
+  check('发帖编辑器微信风格表情包面板正常展开（含添加表情入口与常用表情页签）',
+    Boolean(stPop && !stPop.classList.contains('hidden') && stPop.querySelector('.aif-sticker-add-tile') && stPop.querySelector('[data-st-tab="emoji"]')),
+    stPop?.innerHTML?.slice(0, 140) || '未渲染');
+
+  v5Modal.querySelector('#comp-mode-preview').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(80);
+  check('实时预览将自定义表情语法渲染为 .aif-sticker-img',
+    Boolean(v5Modal.querySelector('#comp-preview-box img.aif-sticker-img')),
+    v5Modal.querySelector('#comp-preview-box')?.innerHTML?.slice(0, 160) || '');
+
+  // 点取消 → 触发二次确认弹窗「内容尚未发布，确认离开？」
+  v5Modal.querySelector('#comp-cancel').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(80);
+  const cfmBox = v5Root.querySelector('.v5-confirm-overlay');
+  check('编辑页有未发布内容退出时弹出二次确认弹窗',
+    Boolean(cfmBox && /内容尚未发布，确认离开/.test(cfmBox.textContent || '')),
+    cfmBox?.textContent || '未弹出确认框');
+
+  // 点「继续编辑」保留弹窗
+  cfmBox.querySelector('#v5-cfm-cancel').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(60);
+  check('点击「继续编辑」停留在编辑页且内容不丢失',
+    Boolean(v5Modal.querySelector('#comp-title')?.value === '自动保存草稿验证标题'),
+    v5Modal.querySelector('#comp-title')?.value || '');
+
+  // 再点取消并点「确认离开」关闭，再重新打开发帖验证自动恢复草稿
+  v5Modal.querySelector('#comp-cancel').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(60);
+  v5Root.querySelector('#v5-cfm-ok').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(100);
+  check('确认离开后关闭编辑弹窗', v5Modal.innerHTML.trim() === '', '');
+
+  v5Root.querySelector('#top-compose-btn').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(120);
+  v5Modal = document.getElementById('v5-modal-root');
+  check('重新进入发帖编辑页自动恢复草稿并显示恢复提示条',
+    Boolean(v5Modal.querySelector('#comp-draft-banner')
+      && v5Modal.querySelector('#comp-title')?.value === '自动保存草稿验证标题'
+      && /已自动恢复/.test(v5Modal.querySelector('#comp-draft-banner')?.textContent || '')),
+    v5Modal.querySelector('#comp-draft-banner')?.textContent || '');
+
+  v5Modal.querySelector('#comp-discard-draft').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(60);
+  v5Modal.querySelector('#comp-cancel').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(80);
+
+  // 2. 移动端底栏/筛选切换使用 replaceState（不堆积历史栈）
+  let pushCalls = 0;
+  let replaceCalls = 0;
+  const origPush = window.history.pushState.bind(window.history);
+  const origReplace = window.history.replaceState.bind(window.history);
+  window.history.pushState = (...args) => { pushCalls += 1; return origPush(...args); };
+  window.history.replaceState = (...args) => { replaceCalls += 1; return origReplace(...args); };
+  try {
+    v5Root.querySelector('.mobile-dock-btn[data-view="boards"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await sleep(150);
+    v5Root.querySelector('.mobile-dock-btn[data-view="friends"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await sleep(150);
+    v5Root.querySelector('.mobile-dock-btn[data-view="feed"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await sleep(150);
+  } finally {
+    window.history.pushState = origPush;
+    window.history.replaceState = origReplace;
+  }
+  check('移动端底栏一级视图切换使用 replaceState 而非不断 pushState（避免返回栈堆积）',
+    pushCalls === 0 && replaceCalls >= 2,
+    `pushCalls=${pushCalls}, replaceCalls=${replaceCalls}`);
+
+  // 3. 深色模式、护眼配色与自定义 CSS 片段注入
+  v5Root.querySelector('#v5-color-toggle-btn').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(60);
+  check('顶栏深色模式按钮一键切换为暗色夜间主题',
+    document.documentElement.getAttribute('data-color-scheme') === 'dark'
+      && document.documentElement.getAttribute('data-color-mode') === 'dark',
+    document.documentElement.getAttribute('data-color-scheme'));
+
+  v5Root.querySelector('#v5-appearance-btn').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(120);
+  const sharedModal = document.getElementById('modal-root');
+  sharedModal.querySelector('[data-scheme-id="forest"]').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(60);
+  sharedModal.querySelector('#aif-add-snippet-btn').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(60);
+  const cssArea = sharedModal.querySelector('#aif-snippet-code');
+  cssArea.value = 'body { --test-custom-css: 42; }';
+  cssArea.dispatchEvent(new window.Event('input', { bubbles: true }));
+  await sleep(300);
+  const injectedStyle = document.getElementById('aif-custom-css-style');
+  check('外观工坊支持护眼墨绿配色与类 Obsidian 自定义 CSS 实时注入',
+    document.documentElement.getAttribute('data-color-scheme') === 'forest'
+      && Boolean(injectedStyle && injectedStyle.textContent.includes('--test-custom-css: 42')),
+    `scheme=${document.documentElement.getAttribute('data-color-scheme')}, css=${injectedStyle?.textContent?.slice(0, 80)}`);
+
+  sharedModal.querySelector('#aif-reset-appearance-btn').dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(80);
+  check('恢复默认外观按钮重置为浅色并清空自定义 CSS',
+    document.documentElement.getAttribute('data-color-scheme') === 'light'
+      && (!document.getElementById('aif-custom-css-style') || document.getElementById('aif-custom-css-style').textContent === ''),
+    document.documentElement.getAttribute('data-color-scheme'));
+  sharedModal.querySelector('.modal-close')?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(220);
+} catch (error) {
+  check('新特性（草稿/路由栈/深色CSS/表情包）前端渲染验收通过', false, error.message);
+}
+
 /* ---------------- 汇总 ---------------- */
 console.error = originalConsoleError;
 const failed = results.filter((r) => !r.ok);

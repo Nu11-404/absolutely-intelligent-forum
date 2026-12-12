@@ -4730,3 +4730,245 @@ html[data-ui-theme="gazette"] #v5-root .sf-divider-top {
     grid-template-columns: 1fr;
   }
 }
+
+/* ============================================================================
+   V5 内置深色模式（Dark）与低亮度护眼配色方案（Sepia / Forest）
+   ============================================================================ */
+html[data-ui-theme="gazette"][data-color-scheme="dark"] {
+  color-scheme: dark;
+  --paper: #11161F;
+  --card: #181F2C;
+  --parchment: #1F2838;
+  --parchment-deep: #273247;
+
+  --ink: #E6ECF5;
+  --ink-soft: #B2C0D6;
+  --ink-muted: #7F90AA;
+  --ink-faint: #5D6D87;
+
+  --cobalt: #6D9DFF;
+  --cobalt-hover: #8FB4FF;
+  --cobalt-soft: rgba(109, 157, 255, 0.14);
+  --cobalt-line: rgba(109, 157, 255, 0.38);
+
+  --vermilion: #F06D5E;
+  --vermilion-soft: rgba(240, 109, 94, 0.15);
+  --vermilion-line: rgba(240, 109, 94, 0.36);
+
+  --emerald: #34D399;
+  --emerald-soft: rgba(52, 211, 153, 0.14);
+  --emerald-line: rgba(52, 211, 153, 0.35);
+
+  --hairline: #283347;
+  --hairline-strong: #394863;
+
+  --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.32);
+  --shadow-lift: 0 12px 28px rgba(0, 0, 0, 0.45);
+  --shadow-popover: 0 18px 46px rgba(0, 0, 0, 0.56);
+  --shadow-drawer: -12px 0 48px rgba(0, 0, 0, 0.56);
+
+  --c-bg: #11161F;
+  --c-surface: #181F2C;
+  --c-surface-2: #1F2838;
+  --c-surface-3: #273247;
+  --c-ink: #E6ECF5;
+  --c-text: #E6ECF5;
+  --c-text-soft: #B2C0D6;
+  --c-text-muted: #7F90AA;
+  --c-border: #283347;
+  --c-border-strong: #394863;
+  --c-line-hard: #6D9DFF;
+  --c-primary: #6D9DFF;
+  --c-primary-strong: #8FB4FF;
+  --c-primary-deep: #E6ECF5;
+  --c-primary-soft: rgba(109, 157, 255, 0.14);
+  --c-primary-line: rgba(109, 157, 255, 0.38);
+  --c-accent: #F06D5E;
+  --c-danger: #F06D5E;
+  --c-danger-soft: rgba(240, 109, 94, 0.15);
+  --c-danger-line: rgba(240, 109, 94, 0.36);
+  --c-success: #34D399;
+  --c-success-soft: rgba(52, 211, 153, 0.14);
+  --c-custom: #34D399;
+  --c-custom-soft: rgba(52, 211, 153, 0.14);
+  --c-custom-line: rgba(52, 211, 153, 0.35);
+}
+
+html[data-ui-theme="gazette"][data-color-scheme="sepia"] {
+  color-scheme: light;
+  --paper: #EDE4D0;
+  --card: #F8F2E2;
+  --parchment: #E3D7BE;
+  --parchment-deep: #D7C8AA;
+
+  --ink: #342516;
+  --ink-soft: #594631;
+  --ink-muted: #7E6A52;
+  --ink-faint: #9B8870;
+
+  --cobalt: #8C4A1C;
+  --cobalt-hover: #703913;
+  --cobalt-soft: rgba(140, 74, 28, 0.10);
+  --cobalt-line: rgba(140, 74, 28, 0.30);
+
+  --vermilion: #B53D2D;
+  --vermilion-soft: rgba(181, 61, 45, 0.10);
+  --vermilion-line: rgba(181, 61, 45, 0.30);
+
+  --emerald: #2F6F4E;
+  --emerald-soft: rgba(47, 111, 78, 0.10);
+  --emerald-line: rgba(47, 111, 78, 0.30);
+
+  --hairline: #D2C3A7;
+  --hairline-strong: #BBA886;
+
+  --c-bg: #EDE4D0;
+  --c-surface: #F8F2E2;
+  --c-surface-2: #E3D7BE;
+  --c-surface-3: #D7C8AA;
+  --c-ink: #342516;
+  --c-text: #342516;
+  --c-text-soft: #594631;
+  --c-text-muted: #7E6A52;
+  --c-border: #D2C3A7;
+  --c-border-strong: #BBA886;
+  --c-primary: #8C4A1C;
+  --c-primary-strong: #703913;
+  --c-primary-soft: rgba(140, 74, 28, 0.10);
+  --c-primary-line: rgba(140, 74, 28, 0.30);
+}
+
+html[data-ui-theme="gazette"][data-color-scheme="forest"] {
+  color-scheme: dark;
+  --paper: #0F1A17;
+  --card: #162420;
+  --parchment: #1D2E29;
+  --parchment-deep: #253A34;
+
+  --ink: #E0EFE8;
+  --ink-soft: #A7C2B6;
+  --ink-muted: #78978A;
+  --ink-faint: #577368;
+
+  --cobalt: #4CC99C;
+  --cobalt-hover: #6FD8B1;
+  --cobalt-soft: rgba(76, 201, 156, 0.14);
+  --cobalt-line: rgba(76, 201, 156, 0.36);
+
+  --vermilion: #E87865;
+  --vermilion-soft: rgba(232, 120, 101, 0.15);
+  --vermilion-line: rgba(232, 120, 101, 0.35);
+
+  --emerald: #4CC99C;
+  --emerald-soft: rgba(76, 201, 156, 0.14);
+  --emerald-line: rgba(76, 201, 156, 0.36);
+
+  --hairline: #263C35;
+  --hairline-strong: #37554B;
+
+  --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.34);
+  --shadow-lift: 0 12px 28px rgba(0, 0, 0, 0.46);
+  --shadow-popover: 0 18px 46px rgba(0, 0, 0, 0.56);
+  --shadow-drawer: -12px 0 48px rgba(0, 0, 0, 0.56);
+
+  --c-bg: #0F1A17;
+  --c-surface: #162420;
+  --c-surface-2: #1D2E29;
+  --c-surface-3: #253A34;
+  --c-ink: #E0EFE8;
+  --c-text: #E0EFE8;
+  --c-text-soft: #A7C2B6;
+  --c-text-muted: #78978A;
+  --c-border: #263C35;
+  --c-border-strong: #37554B;
+  --c-line-hard: #4CC99C;
+  --c-primary: #4CC99C;
+  --c-primary-strong: #6FD8B1;
+  --c-primary-soft: rgba(76, 201, 156, 0.14);
+  --c-primary-line: rgba(76, 201, 156, 0.36);
+  --c-accent: #E87865;
+  --c-danger: #E87865;
+  --c-danger-soft: rgba(232, 120, 101, 0.15);
+  --c-success: #4CC99C;
+  --c-success-soft: rgba(76, 201, 156, 0.14);
+}
+
+/* 暗色模式（Dark & Forest）半透明背景与高对比控件微调 */
+html[data-ui-theme="gazette"][data-color-mode="dark"] body {
+  background-image:
+    radial-gradient(rgba(226, 236, 248, 0.045) 1px, transparent 0),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.02) 0%, rgba(0, 0, 0, 0.12) 100%);
+}
+html[data-ui-theme="gazette"][data-color-mode="dark"] #v5-root #v5-paper-grain-layer {
+  opacity: 0.018;
+  mix-blend-mode: screen;
+}
+html[data-ui-theme="gazette"][data-color-mode="dark"] #v5-root #v5-ink-gl {
+  opacity: 0.45;
+  filter: invert(0.82) hue-rotate(180deg);
+}
+html[data-ui-theme="gazette"][data-color-mode="dark"] #v5-root .masthead {
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+}
+html[data-ui-theme="gazette"][data-color-mode="dark"] #v5-root .peek-header,
+html[data-ui-theme="gazette"][data-color-mode="dark"] #v5-root .mobile-dock {
+  background: color-mix(in srgb, var(--card) 94%, transparent);
+}
+html[data-ui-theme="gazette"][data-color-scheme="sepia"] #v5-root .masthead {
+  background: rgba(237, 228, 208, 0.90);
+}
+html[data-ui-theme="gazette"][data-color-scheme="sepia"] #v5-root .peek-header,
+html[data-ui-theme="gazette"][data-color-scheme="sepia"] #v5-root .mobile-dock {
+  background: rgba(248, 242, 226, 0.94);
+}
+html[data-ui-theme="gazette"][data-color-mode="dark"] #v5-root .btn-ink,
+html[data-ui-theme="gazette"][data-color-mode="dark"] #v5-root .mobile-dock-btn.is-active {
+  background: var(--cobalt);
+  border-color: var(--cobalt);
+  color: #0B1220;
+}
+html[data-ui-theme="gazette"][data-color-mode="dark"] #v5-root .btn-ink:hover:not(:disabled) {
+  background: var(--cobalt-hover);
+  color: #0B1220;
+}
+html[data-ui-theme="gazette"][data-color-mode="dark"] #v5-root .btn-primary {
+  color: #0B1220;
+  font-weight: 700;
+}
+html[data-ui-theme="gazette"][data-color-mode="dark"] #v5-root .board-strip-shell::before {
+  background: linear-gradient(90deg, var(--card) 58%, transparent 100%);
+}
+html[data-ui-theme="gazette"][data-color-mode="dark"] #v5-root .board-strip-shell::after {
+  background: linear-gradient(270deg, var(--card) 58%, transparent 100%);
+}
+html[data-ui-theme="gazette"][data-color-mode="dark"] #v5-root .pill-glider,
+html[data-ui-theme="gazette"][data-color-mode="dark"] #v5-root .board-glider {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+html[data-ui-theme="gazette"][data-color-mode="dark"] #v5-root .post-card:hover::before {
+  background: linear-gradient(125deg, rgba(109, 157, 255, 0.14), transparent 60%);
+}
+html[data-ui-theme="gazette"][data-color-mode="dark"] #v5-root .pass-card {
+  box-shadow: var(--shadow-card);
+}
+
+/* V5 发帖二次确认覆盖层（叠在编辑弹窗上方，不销毁草稿 DOM） */
+html[data-ui-theme="gazette"] #v5-root .v5-confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 162;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(8, 16, 30, 0.52);
+  backdrop-filter: blur(4px);
+}
+html[data-ui-theme="gazette"] #v5-root .v5-confirm-box {
+  width: min(400px, 100%);
+  border-radius: 14px;
+  background: var(--card);
+  border: 1px solid var(--hairline-strong);
+  box-shadow: var(--shadow-popover);
+  overflow: hidden;
+}

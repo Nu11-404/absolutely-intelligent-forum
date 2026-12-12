@@ -10,7 +10,7 @@ import { qs } from './utils/dom.js';
 import { initUiTheme, getUiTheme, setUiTheme, toggleUiTheme } from './state.js';
 import { toastSuccess, toastInfo, loadingBar } from './components/toast.js';
 import { renderRoute, crumbsFor, activeKeyFor, navigate, setCustomRouteHandler, clearActiveView } from './utils/router.js';
-import { mountV5Gazette, unmountV5Gazette, navigateV5, setV5AdminTodo } from './v5/gazetteApp.js?v=20261129v1';
+import { mountV5Gazette, unmountV5Gazette, navigateV5, setV5AdminTodo } from './v5/gazetteApp.js?v=20261212v1';
 
 export { navigate, goHome, goToBoard, goToProfile } from './utils/router.js';
 export { getUiTheme, setUiTheme, toggleUiTheme };
@@ -526,7 +526,7 @@ function enqueueThemeTransition(nextTheme) {
   themeSwitchQueue = themeSwitchQueue.then(async () => {
     if (nextTheme === 'gazette') {
       clearActiveView();
-      setCustomRouteHandler((pathname, search) => navigateV5(pathname, search));
+      setCustomRouteHandler((pathname, search, opts) => navigateV5(pathname, search, opts));
       await mountV5Gazette(createV5Bridge());
       setV5AdminTodo(getAdminTodoCount());
     } else {
@@ -555,12 +555,12 @@ async function bootstrap() {
     enqueueThemeTransition(nextTheme);
   });
   window.addEventListener('popstate', () => {
-    renderRoute();
+    renderRoute({ fromPopstate: true });
   });
   document.addEventListener('click', onDocumentClick);
 
   if (activeTheme === 'gazette') {
-    setCustomRouteHandler((pathname, search) => navigateV5(pathname, search));
+    setCustomRouteHandler((pathname, search, opts) => navigateV5(pathname, search, opts));
     await mountV5Gazette(createV5Bridge());
     return;
   }

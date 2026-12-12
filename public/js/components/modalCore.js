@@ -92,9 +92,10 @@ export function hideFormError(node) {
  * @returns {{root:HTMLElement, element:HTMLElement, close:Function, isClosed:Function,
  *            setTitle:Function, setBody:Function, setFooter:Function, setBusy:Function}}
  */
-export function openModal({ title = '', body = null, footer = null, size = '', onClose = null } = {}) {
+export function openModal({ title = '', body = null, footer = null, size = '', onClose = null, beforeClose = null } = {}) {
   bindGlobalKey();
   let closed = false;
+  let closingGuard = false;
   const overlay = el('div', { class: 'modal-overlay fade-in' });
   const sizeClass = size === 'sm' ? ' modal-sm' : size === 'lg' ? ' modal-lg' : '';
   const box = el('div', {
@@ -118,7 +119,7 @@ export function openModal({ title = '', body = null, footer = null, size = '', o
   box.appendChild(footerEl);
   overlay.appendChild(box);
 
-  function close() {
+  function finalizeClose() {
     if (closed) return;
     closed = true;
     const index = modalStack.indexOf(handle);
@@ -138,6 +139,25 @@ export function openModal({ title = '', body = null, footer = null, size = '', o
         console.error('[modal] onClose 回调异常:', error);
       }
     }
+  }
+
+  function close(opts = {}) {
+    if (closed) return;
+    const force = Boolean(opts && opts.force);
+    if (!force && typeof beforeClose === 'function') {
+      if (closingGuard) return;
+      closingGuard = true;
+      Promise.resolve(beforeClose())
+        .then((allow) => {
+          closingGuard = false;
+          if (allow !== false) finalizeClose();
+        })
+        .catch(() => {
+          closingGuard = false;
+        });
+      return;
+    }
+    finalizeClose();
   }
 
   const handle = {
@@ -193,9 +213,9 @@ export function openModal({ title = '', body = null, footer = null, size = '', o
 }
 
 /** 关闭最上层弹窗 */
-export function closeTopModal() {
+export function closeTopModal(opts = {}) {
   const top = modalStack[modalStack.length - 1];
-  if (top) top.close();
+  if (top) top.close(opts);
 }
 
 /** 关闭全部弹窗 */
@@ -203,6 +223,6 @@ export function closeAllModals() {
   while (modalStack.length) {
     const top = modalStack[modalStack.length - 1];
     if (!top) break;
-    top.close();
+    top.close({ force: true });
   }
 }

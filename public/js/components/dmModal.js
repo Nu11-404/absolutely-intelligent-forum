@@ -4,12 +4,15 @@
  * 接口：GET /api/messages/:code（历史）、POST /api/messages（发送）。
  * 后端尚未就绪时只在弹窗内提示，不抛错、不阻塞页面。
  */
-import { el, clear } from '../utils/dom.js';
+import { el, clear, escapeHtml } from '../utils/dom.js';
 import { store } from '../app.js';
 import { api } from '../api/client.js';
 import { openModal } from './modalCore.js';
 import { renderAvatar } from './badgeRenderer.js';
 import { toastError } from './toast.js';
+import {
+  createStickerPopover, renderStickerTokensHtml, insertAtCursor, collectStickerByUrl
+} from './stickerPicker.js';
 
 /** 新消息轮询间隔 */
 const POLL_INTERVAL = 5000;
@@ -77,7 +80,7 @@ export function openDmModal(options = {}) {
   let available = true;
   let sending = false;
 
-  /** 气泡：自己右侧（主色浅底），对方左侧（描边白底） */
+  /** 气泡：自己右侧（主色浅底），对方左侧（描边白底）；支持自定义表情包渲染与一键收藏 */
   function buildBubble(item) {
     const mine = isMine(item);
     const bubble = el('div', {
@@ -85,7 +88,26 @@ export function openDmModal(options = {}) {
         + (mine
           ? 'align-self:flex-end;background:var(--c-primary-soft);border:1px solid var(--c-primary-line);'
           : 'align-self:flex-start;background:var(--c-surface);border:1px solid var(--c-border);')
-    }, messageText(item));
+    });
+    bubble.innerHTML = renderStickerTokensHtml(escapeHtml(messageText(item)));
+    bubble.querySelectorAll('img.aif-sticker-img').forEach((img) => {
+      const url = img.getAttribute('src') || '';
+      const label = img.dataset.stickerName || '';
+      if (!url) return;
+      const wrap = el('span', { class: 'aif-sticker-wrap' });
+      img.parentNode.insertBefore(wrap, img);
+      wrap.appendChild(img);
+      const saveBtn = el('button', {
+        type: 'button',
+        class: 'aif-sticker-save-btn',
+        title: '添加到我的表情包',
+        onClick: (e) => {
+          e.stopPropagation();
+          void collectStickerByUrl(url, label);
+        }
+      }, '＋收藏');
+      wrap.appendChild(saveBtn);
+    });
     bubble.dataset.mine = mine ? '1' : '0';
     return bubble;
   }
@@ -134,9 +156,9 @@ export function openDmModal(options = {}) {
     }
   }
 
-  async function send() {
+  async function send(overrideContent = null) {
     if (!available) return;
-    const content = String(input.value || '').trim();
+    const content = String(overrideContent !== null ? overrideContent : (input.value || '')).trim();
     if (!content) {
       input.focus();
       return;
@@ -146,7 +168,7 @@ export function openDmModal(options = {}) {
     sendButton.disabled = true;
     try {
       const data = await api.post('/api/messages', { to_code: peerCode, content });
-      input.value = '';
+      if (overrideContent === null) input.value = '';
       const created = data && (data.message || data.item || data);
       if (created && typeof created === 'object' && (created.content || created.id)) {
         list.appendChild(buildBubble(Object.assign({ from_code: me.code }, created)));
@@ -162,6 +184,24 @@ export function openDmModal(options = {}) {
       input.focus();
     }
   }
+
+  const stickerButton = el('button', {
+    class: 'btn btn-soft btn-sm',
+    type: 'button',
+    title: '发送自定义表情包或 Emoji',
+    'aria-label': '表情包'
+  }, '😊');
+  const stickerPopover = createStickerPopover({
+    isLoggedIn: () => Boolean(store.user),
+    onPickSticker: (_st, token) => {
+      stickerPopover.close();
+      void send(token);
+    },
+    onPickEmoji: (emoji) => {
+      insertAtCursor(input, emoji);
+    }
+  });
+  stickerButton.addEventListener('click', () => stickerPopover.toggle());
 
   sendButton.addEventListener('click', () => { void send(); });
   input.addEventListener('keydown', (event) => {
@@ -179,9 +219,10 @@ export function openDmModal(options = {}) {
       ])
     ]),
     list,
-    tip
+    tip,
+    stickerPopover.element
   ]);
-  const footer = el('div', { class: 'flex gap-2' }, [input, sendButton]);
+  const footer = el('div', { class: 'flex gap-2' }, [stickerButton, input, sendButton]);
 
   handle = openModal({
     title: '与 ' + String(peer.nickname || peerCode) + ' 的对话',

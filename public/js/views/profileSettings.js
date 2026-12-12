@@ -8,6 +8,8 @@
  */
 import { store, setUser, navigate, openLoginModal } from '../app.js';
 import { getUiTheme, setUiTheme } from '../state.js';
+import { COLOR_SCHEMES, getColorScheme, setColorScheme } from '../utils/appearance.js';
+import { openAppearanceModal } from '../components/appearanceModal.js';
 import { clear } from '../utils/dom.js';
 import { toastError, toastSuccess } from '../components/toast.js';
 import { confirmDialog } from '../components/modal.js';
@@ -206,9 +208,48 @@ function buildProfileCard(user) {
       ? node('span', { class: 'badge badge-custom' }, String(user.custom_title))
       : node('span', { class: 'text-muted' }, '暂未获得自定头衔')
   ]));
+  body.appendChild(buildAppearanceRow());
   body.appendChild(buildThemeSelectorRow());
   body.appendChild(node('div', { class: 'action-group' }, [saveButton]));
   return card;
+}
+
+/** 配色护眼方案与自定义 CSS 入口 */
+function buildAppearanceRow() {
+  let current = getColorScheme();
+  const buttons = COLOR_SCHEMES.map((sc) => {
+    const active = sc.id === current;
+    const btn = node('button', {
+      class: active ? 'tab-btn is-active' : 'tab-btn',
+      type: 'button',
+      'aria-pressed': String(active),
+      dataset: { colorSchemeOpt: sc.id }
+    }, `${sc.icon} ${sc.label}`);
+    btn.addEventListener('click', () => {
+      current = sc.id;
+      setColorScheme(sc.id);
+      syncBtns(sc.id);
+      toastSuccess('已切换为「' + sc.label + '」');
+    });
+    return btn;
+  });
+  function syncBtns(pref) {
+    buttons.forEach((b) => {
+      const on = b.dataset.colorSchemeOpt === pref;
+      b.className = on ? 'tab-btn is-active' : 'tab-btn';
+      b.setAttribute('aria-pressed', String(on));
+    });
+  }
+  const openStudioBtn = node('button', {
+    class: 'btn btn-soft btn-sm',
+    type: 'button'
+  }, '🎨 自定义 CSS 与外观工坊');
+  openStudioBtn.addEventListener('click', () => openAppearanceModal({ isLoggedIn: Boolean(store.user) }));
+  return formField(
+    '深色模式与自定义外观',
+    node('div', { class: 'flex flex-wrap gap-2' }, buttons.concat([openStudioBtn])),
+    '支持深色夜间 / 暖纸护眼 / 墨绿护眼 / 跟随系统，并可注入类 Obsidian 自定义 CSS 片段'
+  );
 }
 
 /** 界面风格主题切换（即时生效，本地持久化） */

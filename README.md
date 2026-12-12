@@ -5,7 +5,7 @@
 
 ---
 
-## 核心特性（v1.0.0）
+## 核心特性（v1.2.0）
 
 - **双版式界面**：默认 **V5「纸墨专栏 2.0」**（侧滑速览、版块横滑、`Ctrl+K` 全局检索、3D 读者通行证、WebGL 水墨视效开关、手机端紧凑布局与安全区适配），支持页脚一键切换**经典蓝白复古版**。
 - **社区核心**：账号与 `DEV-0000~0004` / `SYZ-1001~9999` 编号体系、五大主吧与审批制自建吧、Markdown / KaTeX 公式 / 代码高亮（发帖与编辑均支持勾选**禁用 Markdown** 按纯文本原样保留缩进与换行）、发帖与楼中楼引用评论、`@提及`、个人空间九宫格图片与短视频、互关好友与一对一站内私信、互动与私信实时未读数字/红点、Lv.1~Lv.8 经验引擎。
@@ -52,9 +52,9 @@ npm run db:reset
 |---|---|
 | `npm run dev:node` | 零依赖 Node 服务器（`node:sqlite` + 磁盘 R2 垫片） |
 | `npm run dev` | `wrangler dev`（本地模拟 Cloudflare Workers / D1 / R2） |
-| `npm run check` | 前端 47 模块静态依赖与 `index.html` 结构检查 |
-| `npm test` | 后端 127 项端到端全链路冒烟测试（`scripts/smoke-test.mjs`） |
-| `npm run test:ui` | 前端 76 项 V5 + 经典双主题渲染测试（`scripts/render-test.mjs`） |
+| `npm run check` | 前端 51 模块静态依赖与 `index.html` 结构检查 |
+| `npm test` | 后端 135 项端到端全链路冒烟测试（`scripts/smoke-test.mjs`） |
+| `npm run test:ui` | 前端 88 项 V5 + 经典双主题渲染测试（`scripts/render-test.mjs`） |
 | `.\deploy\upload.ps1 -Server <IP>` | 一键打包、在线备份线上库、预压缩 `.gz` 并发布到自有 VPS |
 
 ---

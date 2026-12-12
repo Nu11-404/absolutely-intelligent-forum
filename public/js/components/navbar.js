@@ -11,6 +11,9 @@ import { renderAvatar, renderIdentity, levelBadge } from './badgeRenderer.js';
 import { toastError, toastSuccess } from './toast.js';
 import { openComposeModal, openMailboxModal, openCreateBoardModal } from './modal.js';
 import { getUiTheme, toggleUiTheme } from '../state.js';
+import { getColorScheme, resolveEffectiveScheme, toggleDarkMode } from '../utils/appearance.js';
+import { openAppearanceModal } from './appearanceModal.js';
+import { invalidateStickerCache } from './stickerPicker.js';
 import {
   store, navigate, openLoginModal, setUser, refreshBoards,
   getMessagesUnread, onMessagesUnreadChange, startMessagesPolling,
@@ -131,6 +134,7 @@ function bindUserMenuGlobal() {
 async function handleLogout() {
   try {
     await api.post('/api/auth/logout');
+    invalidateStickerCache();
     setUser(null);
     navigate('/');
     toastSuccess('已退出登录');
@@ -263,6 +267,47 @@ function bindThemeListener() {
     const next = (event && event.detail && event.detail.theme) || getUiTheme();
     syncThemeToggleButtons(next);
   });
+  window.addEventListener('aif:appearancechange', () => {
+    syncColorSchemeButtons();
+  });
+}
+
+function colorToggleLabel() {
+  const eff = resolveEffectiveScheme(getColorScheme());
+  return eff === 'dark' || eff === 'forest' ? '☀️' : '🌙';
+}
+
+function syncColorSchemeButtons() {
+  const label = colorToggleLabel();
+  const buttons = document.querySelectorAll('[data-color-scheme-toggle]');
+  Array.prototype.forEach.call(buttons, (btn) => {
+    btn.textContent = label;
+  });
+}
+
+function buildColorToggleButton() {
+  return el('button', {
+    class: 'btn btn-ghost btn-sm icon-btn',
+    type: 'button',
+    title: '切换深色 / 浅色模式',
+    'aria-label': '切换深色模式',
+    dataset: { colorSchemeToggle: '1' },
+    onClick: () => {
+      const res = toggleDarkMode();
+      syncColorSchemeButtons();
+      toastSuccess(res.isDark ? '已切换为深色夜间模式' : '已切换为浅色模式');
+    }
+  }, colorToggleLabel());
+}
+
+function buildAppearanceButton() {
+  return el('button', {
+    class: 'btn btn-ghost btn-sm icon-btn',
+    type: 'button',
+    title: '外观配色与自定义 CSS',
+    'aria-label': '外观配色与自定义 CSS',
+    onClick: () => openAppearanceModal({ isLoggedIn: Boolean(store.user) })
+  }, '🎨');
 }
 
 function buildThemeToggleButton() {
@@ -302,6 +347,7 @@ function buildUserMenu(user) {
   panel.appendChild(menuLinkItem('/settings', '个人设置'));
   if (user.role === 'developer') panel.appendChild(menuLinkItem('/admin', '开发者后台'));
   panel.appendChild(menuActionItem('📮 开发者信箱', () => handleMailbox()));
+  panel.appendChild(menuActionItem('🎨 外观 / 深色 / 自定义 CSS', () => openAppearanceModal({ isLoggedIn: true })));
   panel.appendChild(menuActionItem('🗞 切换版式（纸墨专栏 / 经典）', () => handleThemeToggle()));
   panel.appendChild(el('div', { class: 'user-menu-sep', 'aria-hidden': 'true' }));
   panel.appendChild(menuActionItem('退出登录', () => { handleLogout(); }, 'is-danger'));
@@ -320,6 +366,8 @@ function topbarActions() {
   const user = store.user;
   if (!user) {
     return [
+      buildColorToggleButton(),
+      buildAppearanceButton(),
       buildThemeToggleButton(),
       el('button', {
         class: 'btn btn-primary btn-sm',
@@ -336,6 +384,8 @@ function topbarActions() {
     'aria-label': unread > 0 ? '消息未读 ' + unread + ' 条' : '消息没有未读'
   }, unread > 0 ? compactNumber(unread) : '0');
   return [
+    buildColorToggleButton(),
+    buildAppearanceButton(),
     buildThemeToggleButton(),
     el('button', {
       class: 'btn btn-primary btn-sm',

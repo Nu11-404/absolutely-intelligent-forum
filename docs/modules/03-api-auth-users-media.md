@@ -48,6 +48,9 @@
 | `GET` | `/api/users/me/friends` | 成员 | — | `{ users: User[] }`（双向关注交集） |
 | `POST` | `/api/users/me/moments` | 成员 | `{ text_content?, photos?: string[], video_url?, video_duration? }` | `{ moment }`（201） |
 | `DELETE` | `/api/users/me/moments/:id` | 成员(本人) | — | `{ deleted: true }` |
+| `GET` | `/api/users/me/stickers` | 成员 | — | `{ items: Sticker[], maxCount }`（本人自定义/收藏表情包列表） |
+| `POST` | `/api/users/me/stickers` | 成员 | `{ url, name? }` | `{ sticker, existed }`（一键收藏已有表情到个人表情包，自动去重） |
+| `DELETE` | `/api/users/me/stickers/:id` | 成员(本人) | — | `{ deleted: true }` |
 | `GET` | `/api/users/:code` | 访客 | 路径 `:code`（`SYZ-1001`/`DEV-0000`/`1001`） | `{ user, stats: { postCount, followerCount, followingCount, friendCount, isFollowing, isFollowedBy, isFriend, isSelf } }` |
 | `GET` | `/api/users/:code/posts` | 访客 | `?page&pageSize` | 分页帖子列表（自动过滤查看者无权访问的私有自建吧帖子） |
 | `GET` | `/api/users/:code/moments` | 成员（访客 401） | `?page&pageSize` | 分页空间动态列表 |
@@ -71,6 +74,7 @@
 |---|---|---|---|---|---|
 | `POST` | `/api/upload/photo` | 成员 | `file` | ≤ 1 MB；严格光栅白名单 | `{ key, url, size }` |
 | `POST` | `/api/upload/avatar` | 成员 | `file` | ≤ 1 MB；严格光栅白名单（同步更新 `users.avatar_url`） | `{ key, url, size }` |
+| `POST` | `/api/upload/sticker` | 成员 | `file` + `name?` | ≤ 1 MB；光栅图片含动图 GIF（存入 `stickers/<uid>/` 并入库 `user_stickers`） | `{ sticker, url, size }`（201） |
 | `POST` | `/api/upload/video` | 成员 | `file` + `duration` | ≤ 100 MB 且 `duration ≤ 60`；视频白名单 | `{ key, url, size, duration }` |
 | `GET/HEAD` | `/api/media/:key` | 访客 | — | 支持 `Range: bytes=a-b` 返回 `206` | 二进制流 |
 

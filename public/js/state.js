@@ -3,6 +3,8 @@
  * 全局 UI 状态管理：双版式主题切换（'gazette' 纸墨专栏 V5 / 'classic' 经典蓝白复古）。
  */
 
+import { initAppearance } from './utils/appearance.js';
+
 const UI_THEME_KEY = 'aif_ui_theme';
 const DEFAULT_UI_THEME = 'gazette';
 let fallbackTheme = DEFAULT_UI_THEME;
@@ -80,7 +82,9 @@ export function toggleUiTheme() {
   return setUiTheme(getUiTheme() === 'gazette' ? 'classic' : 'gazette');
 }
 
-/** 启动时应用当前 UI 主题到 documentElement 与 body */
+/** 启动时应用当前 UI 主题到 documentElement 与 body，并初始化配色与自定义 CSS */
 export function initUiTheme() {
-  return applyUiTheme(getUiTheme());
+  const theme = applyUiTheme(getUiTheme());
+  initAppearance();
+  return theme;
 }

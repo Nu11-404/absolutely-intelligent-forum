@@ -11,6 +11,7 @@ import {
 } from '../app.js';
 import { renderAvatar } from '../components/badgeRenderer.js';
 import { openDmModal } from '../components/dmModal.js';
+import { stickerPreviewExcerpt } from '../components/stickerPicker.js';
 import { node, apiGet, apiPost, skeletonCards, emptyState } from './common.js';
 
 /** 顶部四个入口：与下方列表一一对应 */
@@ -84,7 +85,7 @@ function relativeTime(value) {
 }
 
 function excerptOf(text, fallback) {
-  const value = String(text || fallback || '').replace(/\s+/g, ' ').trim();
+  const value = stickerPreviewExcerpt(String(text || fallback || '')).replace(/\s+/g, ' ').trim();
   return value.length > 40 ? value.slice(0, 40) + '…' : value;
 }
 
@@ -157,9 +158,9 @@ async function switchCategory(key) {
   if (key !== 'dm') unreadMap[key] = 0;
   paintTiles();
   const href = entryHref(key);
-  if (typeof window !== 'undefined' && window.history && typeof window.history.pushState === 'function') {
+  if (typeof window !== 'undefined' && window.history && typeof window.history.replaceState === 'function') {
     const current = window.location.pathname + window.location.search;
-    if (current !== href) window.history.pushState({}, '', href);
+    if (current !== href) window.history.replaceState({}, '', href);
   }
   await loadCurrentList(false);
 }

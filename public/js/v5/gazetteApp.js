@@ -9,6 +9,17 @@ import { setUiTheme } from '../state.js';
 import { hasMathSyntax, ensureKaTeX, ensureHighlightJs } from '../utils/vendorLoader.js';
 import { buildSpeechFrameVisual, SPEECH_FRAME_PRESETS } from './speechFrame.js?v=20261128v9';
 import { openSpeechFrameStudio } from './speechFrameStudio.js?v=20261128v9';
+import {
+  postDraftKey, saveDraft, loadDraft, clearDraft, isDraftDirty, formatDraftClock
+} from '../utils/drafts.js';
+import {
+  COLOR_SCHEMES, getColorScheme, resolveEffectiveScheme, setColorScheme, toggleDarkMode
+} from '../utils/appearance.js';
+import { openAppearanceModal } from '../components/appearanceModal.js';
+import {
+  createStickerPopover, isStickerImageEl, renderStickerTokensHtml,
+  stickerPreviewExcerpt, insertAtCursor, collectStickerByUrl, invalidateStickerCache
+} from '../components/stickerPicker.js';
 
 const FONT_STYLE_LABELS = {
   royal: '御玺楷体 (Royal)',
@@ -75,6 +86,12 @@ const V5_SHELL_HTML = `
             <span class="fx-toggle-star" aria-hidden="true">✦</span>
             <span class="fx-toggle-label">视效</span>
           </button>
+          <button type="button" class="icon-btn" id="v5-color-toggle-btn" title="切换深色 / 浅色模式（右键或点设置可自定义 CSS）" aria-label="切换深色模式">
+            <span id="v5-color-toggle-icon">🌙</span>
+          </button>
+          <button type="button" class="icon-btn" id="v5-appearance-btn" title="外观配色与自定义 CSS" aria-label="外观配色与自定义 CSS">
+            <span>🎨</span>
+          </button>
           <button type="button" class="icon-btn" id="top-msg-btn" title="消息与信箱" aria-label="消息与信箱">
             <span>✉</span>
             <span class="icon-btn-dot hidden" id="top-unread-dot">0</span>
@@ -97,7 +114,8 @@ const V5_SHELL_HTML = `
         <span>·</span>
         <span>纸墨专栏 2.0 (V5 Paper &amp; Ink)</span>
       </div>
-      <div class="v5-footer-row">
+      <div class="v5-footer-row" style="gap:8px;flex-wrap:wrap">
+        <button type="button" class="v5-theme-pill-btn" id="v5-footer-appearance-btn">🎨 深色模式 / 自定义 CSS</button>
         <button type="button" class="v5-theme-pill-btn" id="v5-footer-theme-btn">📐 切换为经典蓝白复古</button>
       </div>
     </footer>
@@ -146,6 +164,9 @@ let v5Booted = false;
 let unreadReqSeq = 0;
 let pendingNotifReadPromise = Promise.resolve();
 let msgRenderSeq = 0;
+let activeModalCtrl = null;
+let suppressPopstateUntil = 0;
+let modalHistorySeq = 0;
 
 const initialState = () => ({
   view: 'feed',
@@ -266,13 +287,33 @@ function currentUrlPath() {
   return qs ? `${base}?${qs}` : base;
 }
 
-function syncBrowserUrl(replace = false) {
+function syncBrowserUrl(replace = false, historyState = null) {
   if (typeof window === 'undefined' || !window.history) return;
   const target = currentUrlPath();
   const current = window.location.pathname + window.location.search;
-  if (target === current) return;
-  if (replace) window.history.replaceState({}, '', target);
-  else window.history.pushState({}, '', target);
+  const st = historyState && typeof historyState === 'object' ? historyState : {};
+  if (target === current) {
+    if (historyState) window.history.replaceState(st, '', target);
+    return;
+  }
+  if (replace) window.history.replaceState(st, '', target);
+  else window.history.pushState(st, '', target);
+}
+
+function suppressPopstateBriefly(ms = 160) {
+  suppressPopstateUntil = Date.now() + ms;
+}
+
+function syncColorToggleUi() {
+  const iconEl = $('#v5-color-toggle-icon');
+  const btn = $('#v5-color-toggle-btn');
+  const eff = resolveEffectiveScheme(getColorScheme());
+  const isDark = eff === 'dark' || eff === 'forest';
+  if (iconEl) iconEl.textContent = isDark ? '☀️' : '🌙';
+  if (btn) {
+    btn.title = isDark ? '当前深色模式（点击切换浅色）' : '当前浅色模式（点击切换深色）';
+    btn.setAttribute('aria-pressed', String(isDark));
+  }
 }
 
 function probeVideoDuration(file) {
@@ -395,16 +436,48 @@ function probeVideoDuration(file) {
           });
         }
       } catch { /* fallback below */ }
-      return esc(raw).replace(/\r?\n/g, '<br>');
+      return renderStickerTokensHtml(esc(raw).replace(/\r?\n/g, '<br>'));
     }
 
     function renderPlainTextHtml(source) {
       const raw = String(source === null || source === undefined ? '' : source);
       if (!raw.trim()) return '';
-      return esc(raw).replace(
+      const escaped = esc(raw).replace(
         /@([A-Za-z0-9_\u4e00-\u9fa5-]{1,24})/g,
         '<span class="mention-token">@$1</span>'
       );
+      return renderStickerTokensHtml(escaped);
+    }
+
+    function decorateStickerImages(rootEl) {
+      if (!rootEl) return;
+      rootEl.querySelectorAll('img.aif-sticker-img').forEach((img) => {
+        if (img.closest('.aif-sticker-wrap')) return;
+        const safe = safeMediaUrl(img.getAttribute('src'));
+        if (!safe) { img.remove(); return; }
+        const rawAlt = String(img.getAttribute('alt') || '');
+        const label = img.dataset.stickerName || rawAlt.replace(/^sticker:?/i, '').trim();
+        const wrap = document.createElement('span');
+        wrap.className = 'aif-sticker-wrap';
+        img.parentNode.insertBefore(wrap, img);
+        wrap.appendChild(img);
+        img.addEventListener('click', (e) => {
+          e.stopPropagation();
+          openLightbox([safe], 0);
+        });
+        if (state.user) {
+          const saveBtn = document.createElement('button');
+          saveBtn.type = 'button';
+          saveBtn.className = 'aif-sticker-save-btn';
+          saveBtn.textContent = '＋收藏';
+          saveBtn.title = '添加到我的表情包';
+          saveBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            void collectStickerByUrl(safe, label);
+          });
+          wrap.appendChild(saveBtn);
+        }
+      });
     }
 
     function enhanceProse(rootEl) {
@@ -499,12 +572,16 @@ function probeVideoDuration(file) {
         });
       }
 
-      // Zoomable inline images + external links
+      // Zoomable inline images + WeChat-style stickers + external links
       const inlineImgs = [];
       rootEl.querySelectorAll('img').forEach((img) => {
         const safe = safeMediaUrl(img.getAttribute('src'));
         if (!safe) { img.remove(); return; }
         img.src = safe;
+        if (isStickerImageEl(img)) {
+          img.classList.add('aif-sticker-img');
+          return;
+        }
         img.classList.add('md-zoomable');
         inlineImgs.push(safe);
         img.addEventListener('click', (e) => {
@@ -512,6 +589,7 @@ function probeVideoDuration(file) {
           openLightbox(inlineImgs, inlineImgs.indexOf(safe));
         });
       });
+      decorateStickerImages(rootEl);
       rootEl.querySelectorAll('a[href]').forEach((a) => {
         const href = a.getAttribute('href') || '';
         if (/^https?:\/\//i.test(href)) {
@@ -599,6 +677,13 @@ function probeVideoDuration(file) {
       if (!list.length) return;
       let idx = Math.max(0, Math.min(list.length - 1, Number(startIndex) || 0));
       const root = $('#v5-lightbox-root');
+      const wasOpen = Boolean(root && root.innerHTML.trim());
+      if (!wasOpen && typeof window !== 'undefined' && window.history) {
+        const st = window.history.state;
+        if (!st || st.__aifLayer !== 'lightbox') {
+          window.history.pushState({ __aifLayer: 'lightbox' }, '', window.location.pathname + window.location.search);
+        }
+      }
       const render = () => {
         root.innerHTML = `
           <div class="lightbox" id="active-lightbox" role="dialog" aria-modal="true" aria-label="图片预览">
@@ -613,7 +698,7 @@ function probeVideoDuration(file) {
           </div>`;
         const box = $('#active-lightbox', root);
         box.addEventListener('click', (e) => { if (e.target === box) closeLightbox(); });
-        $('#lb-close', root).addEventListener('click', closeLightbox);
+        $('#lb-close', root).addEventListener('click', () => closeLightbox());
         const prev = $('#lb-prev', root);
         const next = $('#lb-next', root);
         if (prev) prev.addEventListener('click', (e) => { e.stopPropagation(); idx = (idx - 1 + list.length) % list.length; render(); });
@@ -622,12 +707,83 @@ function probeVideoDuration(file) {
       render();
     }
 
-    function closeLightbox() {
-      $('#v5-lightbox-root').innerHTML = '';
+    function closeLightbox({ fromPopstate = false } = {}) {
+      const root = $('#v5-lightbox-root');
+      const had = Boolean(root && root.innerHTML.trim());
+      if (root) root.innerHTML = '';
+      if (had && !fromPopstate && typeof window !== 'undefined' && window.history
+        && window.history.state && window.history.state.__aifLayer === 'lightbox') {
+        suppressPopstateBriefly();
+        window.history.back();
+      }
     }
 
-    function openModal({ title, bodyHtml, wide = false, footHtml = '', onMount = null }) {
+    /** 叠在当前弹窗之上的二次确认弹窗（不销毁底层编辑表单与草稿状态） */
+    function showV5Confirm({
+      title = '确认操作',
+      message = '',
+      confirmText = '确认离开',
+      cancelText = '继续编辑',
+      danger = true
+    } = {}) {
+      return new Promise((resolve) => {
+        const host = v5Root || document.body;
+        const overlay = document.createElement('div');
+        overlay.className = 'v5-confirm-overlay';
+        overlay.setAttribute('role', 'alertdialog');
+        overlay.setAttribute('aria-modal', 'true');
+        overlay.innerHTML = `
+          <div class="v5-confirm-box">
+            <div class="modal-head">
+              <h3 class="modal-title">${esc(title)}</h3>
+            </div>
+            <div class="modal-body">
+              <p style="margin:0;font-size:13.5px;line-height:1.65;color:var(--ink-soft)">${esc(message)}</p>
+            </div>
+            <div class="modal-foot">
+              <button type="button" class="btn btn-sm" id="v5-cfm-cancel">${esc(cancelText)}</button>
+              <button type="button" class="btn btn-sm ${danger ? 'btn-vermilion' : 'btn-primary'}" id="v5-cfm-ok">${esc(confirmText)}</button>
+            </div>
+          </div>`;
+        let settled = false;
+        const finish = (val) => {
+          if (settled) return;
+          settled = true;
+          document.removeEventListener('keydown', onKey, true);
+          overlay.remove();
+          resolve(val);
+        };
+        const onKey = (e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            finish(false);
+          }
+        };
+        document.addEventListener('keydown', onKey, true);
+        overlay.addEventListener('click', (e) => { if (e.target === overlay) finish(false); });
+        overlay.querySelector('#v5-cfm-cancel').addEventListener('click', () => finish(false));
+        overlay.querySelector('#v5-cfm-ok').addEventListener('click', () => finish(true));
+        host.appendChild(overlay);
+      });
+    }
+
+    function openModal({ title, bodyHtml, wide = false, footHtml = '', onMount = null, beforeClose = null, onCleanup = null }) {
       const root = $('#v5-modal-root');
+      if (activeModalCtrl && typeof activeModalCtrl.onCleanup === 'function') {
+        try { activeModalCtrl.onCleanup(); } catch {}
+      }
+      const hadModal = Boolean(root && root.innerHTML.trim());
+      const modalId = (modalHistorySeq += 1);
+      let pushedHistory = false;
+      if (!hadModal && typeof window !== 'undefined' && window.history) {
+        const st = window.history.state;
+        if (!st || st.__aifLayer !== 'modal') {
+          window.history.pushState({ __aifLayer: 'modal', modalId }, '', window.location.pathname + window.location.search);
+          pushedHistory = true;
+        }
+      }
+      activeModalCtrl = { modalId, beforeClose, onCleanup, closing: false, pushedHistory };
       root.innerHTML = `
         <div class="modal-backdrop" id="active-modal-backdrop" role="dialog" aria-modal="true">
           <div class="modal-dialog ${wide ? 'is-wide' : ''}">
@@ -640,13 +796,55 @@ function probeVideoDuration(file) {
           </div>
         </div>`;
       const backdrop = $('#active-modal-backdrop', root);
-      backdrop.addEventListener('click', (e) => { if (e.target === backdrop) closeModal(); });
-      $('#modal-close-x', root).addEventListener('click', closeModal);
+      backdrop.addEventListener('click', (e) => { if (e.target === backdrop) void requestCloseModal(); });
+      $('#modal-close-x', root).addEventListener('click', () => void requestCloseModal());
       if (typeof onMount === 'function') onMount(root);
     }
 
-    function closeModal() {
-      $('#v5-modal-root').innerHTML = '';
+    async function requestCloseModal({ fromPopstate = false } = {}) {
+      const ctrl = activeModalCtrl;
+      if (!ctrl) {
+        closeModal({ force: true, fromPopstate });
+        return true;
+      }
+      if (ctrl.closing) return false;
+      ctrl.closing = true;
+      try {
+        if (typeof ctrl.beforeClose === 'function') {
+          const allow = await ctrl.beforeClose();
+          if (!allow) {
+            ctrl.closing = false;
+            if (fromPopstate && typeof window !== 'undefined' && window.history) {
+              window.history.pushState({ __aifLayer: 'modal', modalId: ctrl.modalId }, '', window.location.pathname + window.location.search);
+            }
+            return false;
+          }
+        }
+      } catch {
+        ctrl.closing = false;
+        return false;
+      }
+      closeModal({ force: true, fromPopstate });
+      return true;
+    }
+
+    function closeModal({ force = false, fromPopstate = false } = {}) {
+      if (!force && activeModalCtrl && typeof activeModalCtrl.beforeClose === 'function') {
+        void requestCloseModal({ fromPopstate });
+        return;
+      }
+      const ctrl = activeModalCtrl;
+      activeModalCtrl = null;
+      if (ctrl && typeof ctrl.onCleanup === 'function') {
+        try { ctrl.onCleanup(); } catch {}
+      }
+      const root = $('#v5-modal-root');
+      if (root) root.innerHTML = '';
+      if (!fromPopstate && typeof window !== 'undefined' && window.history
+        && window.history.state && window.history.state.__aifLayer === 'modal') {
+        suppressPopstateBriefly();
+        window.history.back();
+      }
     }
 
     function openModerationBlockedModal({ targetType = 'post', title = '', excerpt = '', reason = '', isEdit = false } = {}) {
@@ -798,6 +996,7 @@ function probeVideoDuration(file) {
                 </span>
               </button>
               ${isDeveloper() ? '<button type="button" class="menu-item" data-acc-act="admin"><span>🛠 开发者后台</span><span>→</span></button>' : ''}
+              <button type="button" class="menu-item" data-acc-act="appearance"><span>🎨 外观 / 深色 / CSS</span><span>→</span></button>
               <button type="button" class="menu-item" data-acc-act="theme"><span>📐 切换经典蓝白版</span><span>⇄</span></button>
               <button type="button" class="menu-item is-danger" data-acc-act="logout"><span>🚪 退出登录</span></button>
             </div>
@@ -814,13 +1013,15 @@ function probeVideoDuration(file) {
             const act = btn.dataset.accAct;
             if (act === 'profile') openUserSpace(u.code, 'moments');
             else if (act === 'settings') openUserSpace(u.code, 'settings');
-            else if (act === 'messages') switchView('messages');
-            else if (act === 'mailbox') { state.msgTab = 'mailbox'; switchView('messages'); }
-            else if (act === 'admin') { state.adminTab = 'overview'; switchView('admin'); }
+            else if (act === 'messages') switchView('messages', { replace: true });
+            else if (act === 'mailbox') { state.msgTab = 'mailbox'; switchView('messages', { replace: true }); }
+            else if (act === 'admin') { state.adminTab = 'overview'; switchView('admin', { replace: true }); }
+            else if (act === 'appearance') openAppearanceModal({ isLoggedIn: Boolean(state.user) });
             else if (act === 'theme') requestSwitchClassic();
             else if (act === 'logout') {
               try {
                 await api.post('/api/auth/logout', {});
+                invalidateStickerCache();
                 unreadReqSeq++;
                 state.user = null;
                 state.summary = null;
@@ -1678,7 +1879,7 @@ function probeVideoDuration(file) {
           $('#feed-back-all', slot).addEventListener('click', () => {
             state.activeBoardId = null;
             renderFeedViewShell();
-            syncBrowserUrl();
+            syncBrowserUrl(true);
             fetchPosts(true);
           });
           return;
@@ -1859,7 +2060,7 @@ function probeVideoDuration(file) {
             const targetLeft = Math.max(0, btn.offsetLeft - (strip.clientWidth - btn.offsetWidth) / 2);
             strip.scrollTo({ left: targetLeft, behavior: 'smooth' });
           }
-          syncBrowserUrl();
+          syncBrowserUrl(true);
           await fetchPosts(true, { keepExistingWhileFetching: true });
         });
       });
@@ -1930,7 +2131,7 @@ function probeVideoDuration(file) {
         const applyInputs = () => {
           state.filters.q = qIn.value.trim();
           state.filters.author = aIn.value.trim();
-          syncBrowserUrl();
+          syncBrowserUrl(true);
           fetchPosts(true).then(() => renderFeedViewShell());
         };
         form.addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(timer); applyInputs(); });
@@ -1955,13 +2156,13 @@ function probeVideoDuration(file) {
       const imgBtn = $('#filter-img-btn', main);
       if (imgBtn) imgBtn.addEventListener('click', () => {
         state.filters.hasImage = !state.filters.hasImage;
-        syncBrowserUrl();
+        syncBrowserUrl(true);
         fetchPosts(true).then(() => renderFeedViewShell());
       });
       $$('[data-sort]', main).forEach((b) => {
         b.addEventListener('click', () => {
           state.filters.sort = b.dataset.sort;
-          syncBrowserUrl();
+          syncBrowserUrl(true);
           fetchPosts(true).then(() => renderFeedViewShell());
         });
       });
@@ -1969,7 +2170,7 @@ function probeVideoDuration(file) {
       if (rst) rst.addEventListener('click', () => {
         state.filters = { q: '', author: '', hasImage: false, sort: 'latest' };
         state.mobileFilterOpen = false;
-        syncBrowserUrl();
+        syncBrowserUrl(true);
         fetchPosts(true).then(() => renderFeedViewShell());
       });
       const annBoardBtn = $('#board-announce-btn', main);
@@ -2164,11 +2365,16 @@ function probeVideoDuration(file) {
 
 
     async function openPeekDrawer(postId, { fromRoute = false } = {}) {
-      if (!fromRoute && state.peekPostId === null) {
+      const wasOpen = state.peekPostId !== null;
+      if (!fromRoute && !wasOpen) {
         state.beforePeekUrl = window.location.pathname + window.location.search;
       }
       state.peekPostId = postId;
-      if (!fromRoute) syncBrowserUrl();
+      if (!fromRoute) {
+        const backUrl = state.beforePeekUrl || '/';
+        // 首次从列表进入抽屉时压入单层历史栈，便于移动端一键侧滑返回；抽屉内刷新或切换直接替换，避免历史栈堆积
+        syncBrowserUrl(wasOpen, { __aifLayer: 'peek', postId: Number(postId), backUrl });
+      }
       document.body.classList.add('has-peek');
       $('#peek-backdrop').classList.add('is-open');
       $('#peek-drawer').classList.add('is-open');
@@ -2194,7 +2400,7 @@ function probeVideoDuration(file) {
       }
     }
 
-    function closePeekDrawer({ restoreUrl = true } = {}) {
+    function closePeekDrawer({ restoreUrl = true, fromPopstate = false } = {}) {
       const wasOpen = state.peekPostId !== null;
       state.peekPostId = null;
       state.peekData = null;
@@ -2204,11 +2410,16 @@ function probeVideoDuration(file) {
       if (bd) bd.classList.remove('is-open');
       if (dr) dr.classList.remove('is-open');
       $$('.post-card.is-selected').forEach((c) => c.classList.remove('is-selected'));
-      if (wasOpen && restoreUrl) {
+      if (wasOpen && restoreUrl && !fromPopstate) {
         const back = state.beforePeekUrl && !state.beforePeekUrl.startsWith('/post/') ? state.beforePeekUrl : currentUrlPath();
         state.beforePeekUrl = null;
         if (typeof window !== 'undefined' && window.history) {
-          window.history.replaceState({}, '', back);
+          if (window.history.state && window.history.state.__aifLayer === 'peek') {
+            suppressPopstateBriefly();
+            window.history.back();
+          } else {
+            window.history.replaceState({}, '', back);
+          }
         }
       } else {
         state.beforePeekUrl = null;
@@ -2416,10 +2627,14 @@ function probeVideoDuration(file) {
               <input class="input" id="comment-mention-search" type="text" placeholder="输入昵称或编号搜索用户…" style="margin-bottom:6px" />
               <div id="comment-mention-list" style="max-height:170px;overflow-y:auto;font-size:12.5px;color:var(--ink-muted)">输入关键字检索成员…</div>
             </div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px">
-              <button type="button" class="btn btn-xs" id="comment-mention-toggle">＋ @提及</button>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:9px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                <button type="button" class="btn btn-xs" id="comment-mention-toggle">＋ @提及</button>
+                <button type="button" class="btn btn-xs" id="comment-sticker-toggle">😊 表情包</button>
+              </div>
               <button type="button" class="btn btn-sm btn-primary" id="comment-submit-btn">发布评论</button>
             </div>
+            <div id="comment-sticker-slot"></div>
           </div>
 
           <div style="margin-top:14px">
@@ -2434,13 +2649,14 @@ function probeVideoDuration(file) {
         </section>`;
 
       if (!plainPost) enhanceProse($('#peek-prose', bodyEl));
+      else decorateStickerImages($('#peek-prose', bodyEl));
       $$('.comment-prose', bodyEl).forEach(enhanceProse);
 
       // Bind drawer interactions
       $$('[data-drawer-user]', bodyEl).forEach((b) => {
         b.addEventListener('click', () => {
           const code = b.dataset.drawerUser;
-          if (code) { closePeekDrawer(); openUserSpace(code, 'moments'); }
+          if (code) { closePeekDrawer({ restoreUrl: false }); openUserSpace(code, 'moments'); }
         });
       });
 
@@ -2555,6 +2771,25 @@ function probeVideoDuration(file) {
         mPop.classList.toggle('hidden');
         if (!mPop.classList.contains('hidden')) mSearch.focus();
       });
+
+      const commentStickerSlot = $('#comment-sticker-slot', bodyEl);
+      const commentStickerBtn = $('#comment-sticker-toggle', bodyEl);
+      if (commentStickerSlot && commentStickerBtn) {
+        const commentStickerPop = createStickerPopover({
+          isLoggedIn: () => Boolean(state.user),
+          onRequireLogin: () => openAuthModal('login'),
+          onPickSticker: (_st, token) => {
+            const sep = cInput.value && !cInput.value.endsWith(' ') && !cInput.value.endsWith('\n') ? ' ' : '';
+            insertAtCursor(cInput, `${sep}${token} `);
+            commentStickerPop.close();
+          },
+          onPickEmoji: (emoji) => {
+            insertAtCursor(cInput, emoji);
+          }
+        });
+        commentStickerSlot.appendChild(commentStickerPop.element);
+        commentStickerBtn.addEventListener('click', () => commentStickerPop.toggle());
+      }
 
       mSearch.addEventListener('input', () => {
         clearTimeout(mTimer);
@@ -2679,25 +2914,83 @@ function probeVideoDuration(file) {
         : (postableBoards[0] ? Number(postableBoards[0].id) : '');
 
       const unlockedFont = state.user.special_font_style || '';
-      const currentFont = isEdit ? String(editPost.font_style || '') : '';
-      const fontChoice = unlockedFont || currentFont;
-      const initDisableMd = isEdit ? Boolean(editPost.disable_markdown) : false;
+      const serverFont = isEdit ? String(editPost.font_style || '') : '';
+      const serverDisableMd = isEdit ? Boolean(editPost.disable_markdown) : false;
+      const serverImages = isEdit && Array.isArray(editPost.images) ? [...editPost.images] : [];
 
-      const uploadedImages = isEdit && Array.isArray(editPost.images) ? [...editPost.images] : [];
+      const draftKey = postDraftKey({
+        userId: state.user && state.user.id,
+        editPostId: isEdit ? editPost.id : null
+      });
+      const baseline = isEdit ? {
+        title: String(editPost.title || ''),
+        content: String(editPost.content || ''),
+        disableMarkdown: serverDisableMd,
+        fontStyle: serverFont,
+        images: serverImages.slice()
+      } : null;
+
+      const savedDraft = loadDraft(draftKey);
+      const restoredDraft = savedDraft && isDraftDirty(savedDraft, baseline) ? savedDraft : null;
+      const initBoardId = (!isEdit && restoredDraft && restoredDraft.boardId
+        && postableBoards.some((b) => Number(b.id) === Number(restoredDraft.boardId)))
+        ? Number(restoredDraft.boardId)
+        : defaultBoardId;
+      const currentFont = restoredDraft ? String(restoredDraft.fontStyle || '') : serverFont;
+      const fontChoice = unlockedFont || currentFont;
+      const initDisableMd = restoredDraft ? Boolean(restoredDraft.disableMarkdown) : serverDisableMd;
+      const initTitle = restoredDraft ? String(restoredDraft.title || '') : (isEdit ? String(editPost.title || '') : '');
+      const initContent = restoredDraft ? String(restoredDraft.content || '') : (isEdit ? String(editPost.content || '') : '');
+
+      const uploadedImages = restoredDraft && Array.isArray(restoredDraft.images)
+        ? [...restoredDraft.images]
+        : serverImages.slice();
       const mentionUsers = new Map();
+
+      let readSnapshot = () => ({ title: '', content: '', boardId: null, disableMarkdown: false, fontStyle: '', images: [] });
+      let draftTimer = null;
+      let draftInterval = null;
+      let submittedOk = false;
+      let onBeforeUnload = null;
 
       openModal({
         title: isEdit ? `编辑帖子 #${editPost.id}` : '撰写新专栏文章',
         wide: true,
+        beforeClose: async () => {
+          if (submittedOk) return true;
+          const snap = readSnapshot();
+          if (!isDraftDirty(snap, baseline)) return true;
+          saveDraft(draftKey, snap);
+          return showV5Confirm({
+            title: '确认离开编辑页？',
+            message: '内容尚未发布，确认离开？（当前草稿已自动保存在本地，下次进入编辑页将自动恢复）',
+            confirmText: '确认离开',
+            cancelText: '继续编辑',
+            danger: true
+          });
+        },
+        onCleanup: () => {
+          if (draftTimer) { clearTimeout(draftTimer); draftTimer = null; }
+          if (draftInterval) { clearInterval(draftInterval); draftInterval = null; }
+          if (onBeforeUnload) {
+            window.removeEventListener('beforeunload', onBeforeUnload);
+            onBeforeUnload = null;
+          }
+        },
         bodyHtml: `
           <div id="comp-err" class="form-error hidden"></div>
+          ${restoredDraft ? `
+            <div class="aif-draft-bar" id="comp-draft-banner">
+              <span>📝 已自动恢复上次未发布的草稿（${esc(formatDraftClock(restoredDraft.updatedAt))} 保存）</span>
+              <button type="button" class="btn btn-xs btn-ghost" id="comp-discard-draft">${isEdit ? '还原原文' : '清空草稿'}</button>
+            </div>` : ''}
           ${!isEdit ? `
             <div class="form-row">
               <label class="form-label">发布版块</label>
               <select class="select" id="comp-board">
                 ${boardOptions.map(({ b, disabled }) => disabled
                   ? `<option value="${b.id}" disabled>${esc(b.name)}（仅开发者可发）</option>`
-                  : `<option value="${b.id}" ${Number(b.id) === defaultBoardId ? 'selected' : ''}>${esc(b.name)}${b.board_type === 'custom' ? '（自建吧）' : ''}</option>`
+                  : `<option value="${b.id}" ${Number(b.id) === initBoardId ? 'selected' : ''}>${esc(b.name)}${b.board_type === 'custom' ? '（自建吧）' : ''}</option>`
                 ).join('')}
               </select>
             </div>` : ''}
@@ -2711,7 +3004,7 @@ function probeVideoDuration(file) {
             </div>` : ''}
           <div class="form-row">
             <label class="form-label">标题</label>
-            <input class="input" id="comp-title" maxlength="120" placeholder="给文章起一个清晰的标题…" value="${isEdit ? esc(editPost.title) : ''}" />
+            <input class="input" id="comp-title" maxlength="120" placeholder="给文章起一个清晰的标题…" value="${esc(initTitle)}" />
           </div>
           <div class="form-row">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:5px">
@@ -2727,7 +3020,7 @@ function probeVideoDuration(file) {
                 </div>
               </div>
             </div>
-            <textarea class="textarea" id="comp-content" rows="8" placeholder="${initDisableMd ? '纯文本模式：不解析 Markdown / 公式 / 代码块，空格缩进与换行将原样保留…' : '在此输入正文…'}">${isEdit ? esc(editPost.content) : ''}</textarea>
+            <textarea class="textarea" id="comp-content" rows="8" placeholder="${initDisableMd ? '纯文本模式：不解析 Markdown / 公式 / 代码块，空格缩进与换行将原样保留…' : '在此输入正文…'}">${esc(initContent)}</textarea>
             <div class="prose ${initDisableMd ? 'prose-plain' : ''} hidden" id="comp-preview-box" style="min-height:190px;padding:12px;border-radius:8px;background:var(--paper);border:1px solid var(--hairline-strong)"></div>
           </div>
 
@@ -2735,8 +3028,10 @@ function probeVideoDuration(file) {
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <input type="file" id="comp-photo-input" accept="image/*" multiple class="hidden" />
               <button type="button" class="btn btn-sm" id="comp-add-photo">🖼 上传配图（最多 9 张，≤1MB）</button>
+              <button type="button" class="btn btn-sm" id="comp-sticker-btn">😊 表情包</button>
               <button type="button" class="btn btn-sm" id="comp-mention-btn">＋ @提及成员</button>
             </div>
+            <div id="comp-sticker-slot"></div>
             <div class="post-thumbs" id="comp-photo-list"></div>
             <div class="mention-chips hidden" id="comp-mention-chips"></div>
             <div class="mention-popover hidden" id="comp-mention-pop">
@@ -2745,16 +3040,109 @@ function probeVideoDuration(file) {
             </div>
           </div>`,
         footHtml: `
+          <span class="aif-draft-status" id="comp-draft-status">${restoredDraft ? `已恢复草稿 (${esc(formatDraftClock(restoredDraft.updatedAt))})` : '支持本地实时自动保存草稿'}</span>
           <button type="button" class="btn btn-sm" id="comp-cancel">取消</button>
           <button type="button" class="btn btn-sm btn-primary" id="comp-submit">${isEdit ? '保存修改' : '发布文章'}</button>`,
         onMount: (root) => {
           const errEl = $('#comp-err', root);
+          const titleIn = $('#comp-title', root);
+          const boardSelEl = $('#comp-board', root);
+          const fontSelEl = $('#comp-font-style', root);
+          const draftStatusEl = $('#comp-draft-status', root);
           const contentIn = $('#comp-content', root);
           const contentLabel = $('#comp-content-label', root);
           const disableMdIn = $('#comp-disable-md', root);
           const prevBox = $('#comp-preview-box', root);
           const wBtn = $('#comp-mode-write', root);
           const pBtn = $('#comp-mode-preview', root);
+
+          readSnapshot = () => ({
+            title: String(titleIn ? titleIn.value : ''),
+            content: String(contentIn ? contentIn.value : ''),
+            boardId: boardSelEl ? Number(boardSelEl.value) : null,
+            disableMarkdown: Boolean(disableMdIn && disableMdIn.checked),
+            fontStyle: fontSelEl ? String(fontSelEl.value || '') : '',
+            images: uploadedImages.slice()
+          });
+
+          const flushDraftNow = () => {
+            const snap = readSnapshot();
+            if (!isDraftDirty(snap, baseline)) {
+              clearDraft(draftKey);
+              if (draftStatusEl) draftStatusEl.textContent = '支持本地实时自动保存草稿';
+              return;
+            }
+            const saved = saveDraft(draftKey, snap);
+            if (saved && draftStatusEl) {
+              draftStatusEl.textContent = `✓ 已自动保存草稿 ${formatDraftClock(saved.updatedAt)}`;
+            }
+          };
+          const scheduleDraftSave = () => {
+            if (draftTimer) clearTimeout(draftTimer);
+            draftTimer = setTimeout(flushDraftNow, 350);
+          };
+
+          draftInterval = setInterval(() => {
+            if (!submittedOk && isDraftDirty(readSnapshot(), baseline)) flushDraftNow();
+          }, 5000);
+          if (draftInterval && typeof draftInterval.unref === 'function') draftInterval.unref();
+
+          onBeforeUnload = (e) => {
+            if (submittedOk) return;
+            const snap = readSnapshot();
+            if (!isDraftDirty(snap, baseline)) return;
+            saveDraft(draftKey, snap);
+            e.preventDefault();
+            e.returnValue = '内容尚未发布，确认离开？';
+          };
+          window.addEventListener('beforeunload', onBeforeUnload);
+
+          [titleIn, contentIn].forEach((inp) => {
+            if (inp) inp.addEventListener('input', scheduleDraftSave);
+          });
+          [boardSelEl, fontSelEl].forEach((sel) => {
+            if (sel) sel.addEventListener('change', scheduleDraftSave);
+          });
+
+          const discardBtn = $('#comp-discard-draft', root);
+          if (discardBtn) {
+            discardBtn.addEventListener('click', () => {
+              clearDraft(draftKey);
+              titleIn.value = isEdit ? String(editPost.title || '') : '';
+              contentIn.value = isEdit ? String(editPost.content || '') : '';
+              if (disableMdIn) disableMdIn.checked = serverDisableMd;
+              if (fontSelEl) fontSelEl.value = serverFont;
+              if (boardSelEl) boardSelEl.value = String(defaultBoardId);
+              uploadedImages.splice(0, uploadedImages.length, ...serverImages);
+              renderPhotos();
+              syncMdModeUi();
+              const banner = $('#comp-draft-banner', root);
+              if (banner) banner.remove();
+              if (draftStatusEl) draftStatusEl.textContent = isEdit ? '已还原为原帖内容' : '草稿已清空';
+              showToast(isEdit ? '已还原原帖内容' : '已清空本地草稿');
+            });
+          }
+
+          const compStickerSlot = $('#comp-sticker-slot', root);
+          const compStickerBtn = $('#comp-sticker-btn', root);
+          if (compStickerSlot && compStickerBtn) {
+            const compStickerPop = createStickerPopover({
+              isLoggedIn: () => Boolean(state.user),
+              onRequireLogin: () => openAuthModal('login'),
+              onPickSticker: (_st, token) => {
+                const sep = contentIn.value && !contentIn.value.endsWith(' ') && !contentIn.value.endsWith('\n') ? ' ' : '';
+                insertAtCursor(contentIn, `${sep}${token} `);
+                compStickerPop.close();
+                scheduleDraftSave();
+              },
+              onPickEmoji: (emoji) => {
+                insertAtCursor(contentIn, emoji);
+                scheduleDraftSave();
+              }
+            });
+            compStickerSlot.appendChild(compStickerPop.element);
+            compStickerBtn.addEventListener('click', () => compStickerPop.toggle());
+          }
 
           const renderPreview = () => {
             const plain = Boolean(disableMdIn && disableMdIn.checked);
@@ -2779,7 +3167,7 @@ function probeVideoDuration(file) {
               : '在此输入正文…';
             if (!prevBox.classList.contains('hidden')) renderPreview();
           };
-          if (disableMdIn) disableMdIn.addEventListener('change', syncMdModeUi);
+          if (disableMdIn) disableMdIn.addEventListener('change', () => { syncMdModeUi(); scheduleDraftSave(); });
 
           wBtn.addEventListener('click', () => {
             wBtn.classList.add('btn-ink'); pBtn.classList.remove('btn-ink');
@@ -2799,7 +3187,7 @@ function probeVideoDuration(file) {
                 <button type="button" data-rm-img="${idx}" style="position:absolute;top:3px;right:3px;width:20px;height:20px;border-radius:50%;border:0;background:rgba(15,39,68,0.78);color:#fff;font-size:11px">✕</button>
               </div>`).join('');
             $$('[data-rm-img]', photoListEl).forEach((b) => {
-              b.addEventListener('click', () => { uploadedImages.splice(Number(b.dataset.rmImg), 1); renderPhotos(); });
+              b.addEventListener('click', () => { uploadedImages.splice(Number(b.dataset.rmImg), 1); renderPhotos(); scheduleDraftSave(); });
             });
           };
           renderPhotos();
@@ -2816,7 +3204,7 @@ function probeVideoDuration(file) {
                 const fd = new FormData();
                 fd.append('file', file);
                 const res = await api.upload('/api/upload/photo', fd);
-                if (res && res.url) { uploadedImages.push(res.url); renderPhotos(); }
+                if (res && res.url) { uploadedImages.push(res.url); renderPhotos(); scheduleDraftSave(); }
               } catch (err) {
                 errEl.textContent = err.message || '图片上传失败';
                 errEl.classList.remove('hidden');
@@ -2872,7 +3260,7 @@ function probeVideoDuration(file) {
             }, 250);
           });
 
-          $('#comp-cancel', root).addEventListener('click', closeModal);
+          $('#comp-cancel', root).addEventListener('click', () => void requestCloseModal());
           $('#comp-submit', root).addEventListener('click', async () => {
             const title = $('#comp-title', root).value.trim();
             const disableMd = Boolean(disableMdIn && disableMdIn.checked);
@@ -2896,7 +3284,9 @@ function probeVideoDuration(file) {
                 if (selectedFont) payload.font_style = selectedFont;
                 else if (fontSel) payload.font_style = null;
                 const res = await api.patch(`/api/posts/${editPost.id}`, payload);
-                closeModal();
+                submittedOk = true;
+                clearDraft(draftKey);
+                closeModal({ force: true });
                 if (res && res.moderation && res.moderation.pending) {
                   closePeekDrawer();
                   loadUnreadCounts({ silent: true });
@@ -2920,7 +3310,9 @@ function probeVideoDuration(file) {
                 };
                 if (selectedFont) payload.font_style = selectedFont;
                 const res = await api.post('/api/posts', payload);
-                closeModal();
+                submittedOk = true;
+                clearDraft(draftKey);
+                closeModal({ force: true });
                 if (res && res.exp && res.exp.awarded > 0) {
                   spawnExpFloat($('#top-compose-btn'), res.exp);
                   loadSummary();
@@ -3139,10 +3531,12 @@ function probeVideoDuration(file) {
     }
 
 
-    function openUserSpace(code, tab = 'moments') {
-      state.profileCode = code || (state.user && state.user.code) || null;
+    function openUserSpace(code, tab = 'moments', { replace = false } = {}) {
+      const targetCode = code || (state.user && state.user.code) || null;
+      const isOwn = Boolean(state.user && targetCode && String(targetCode) === String(state.user.code));
+      state.profileCode = targetCode;
       state.profileTab = tab || 'moments';
-      switchView('space');
+      switchView('space', { replace: Boolean(replace || isOwn) });
     }
 
     async function loadProfileAndRender() {
@@ -3658,6 +4052,18 @@ function probeVideoDuration(file) {
             <button type="button" class="btn btn-sm btn-primary" id="set-pwd-submit">更新登录密码</button>
           </div>
 
+          <div class="section-card" id="set-appearance-card">
+            <h3 class="serif" style="margin:0 0 8px;font-size:18px">🌙 深色模式、护眼配色与自定义 CSS</h3>
+            <p style="margin:0 0 12px;font-size:13px;color:var(--ink-soft)">支持内置深色夜间 / 暖纸护眼 / 墨绿护眼 / 跟随系统，并开放类 Obsidian 的多片段 Custom CSS 与背景图、对比度自定义。</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px" id="set-scheme-group">
+              ${COLOR_SCHEMES.map((sc) => {
+                const curPref = getColorScheme();
+                return `<button type="button" class="btn btn-sm ${curPref === sc.id ? 'btn-ink' : ''}" data-set-scheme="${sc.id}">${sc.icon} ${esc(sc.label)}</button>`;
+              }).join('')}
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" id="set-open-appearance">🎨 打开自定义 CSS 与外观工坊</button>
+          </div>
+
           <div class="section-card">
             <h3 class="serif" style="margin:0 0 10px;font-size:18px">界面显示风格</h3>
             <p style="margin:0 0 12px;font-size:13px;color:var(--ink-soft)">可在「纸墨专栏 (V5)」与「经典蓝白复古」之间实时切换。</p>
@@ -3861,6 +4267,16 @@ function probeVideoDuration(file) {
         });
 
         $('#set-switch-classic', slot).addEventListener('click', requestSwitchClassic);
+        $$('[data-set-scheme]', slot).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.dataset.setScheme;
+            setColorScheme(id);
+            $$('[data-set-scheme]', slot).forEach((b) => setClass(b, 'btn-ink', b.dataset.setScheme === id));
+            showToast('配色方案已更新');
+          });
+        });
+        const openAppearBtn = $('#set-open-appearance', slot);
+        if (openAppearBtn) openAppearBtn.addEventListener('click', () => openAppearanceModal({ isLoggedIn: Boolean(state.user) }));
       }
     }
 
@@ -4270,14 +4686,16 @@ function probeVideoDuration(file) {
                 <div class="dm-thread" id="dm-thread-box">
                   ${msgs.length ? msgs.map((m) => `
                     <div class="dm-bubble ${m.mine ? 'is-mine' : 'is-theirs'}">
-                      <div>${esc(m.content)}</div>
+                      <div class="dm-msg-body">${renderStickerTokensHtml(esc(m.content))}</div>
                       <div class="mono" style="font-size:10px;opacity:0.7;margin-top:4px">${esc(timeAgo(m.created_at))}</div>
                     </div>`).join('') : '<div style="text-align:center;color:var(--ink-muted);font-size:13px;padding:24px">暂无对话记录，打个招呼吧</div>'}
                 </div>
-                <form id="dm-send-form" style="display:flex;gap:8px">
+                <form id="dm-send-form" style="display:flex;gap:8px;align-items:center">
+                  <button type="button" class="btn btn-sm" id="dm-sticker-toggle" title="发送自定义表情包或 Emoji" aria-label="表情包">😊</button>
                   <input class="input" id="dm-send-input" placeholder="输入私信内容…" maxlength="1000" />
                   <button type="submit" class="btn btn-primary">发送</button>
-                </form>`;
+                </form>
+                <div id="dm-sticker-slot"></div>`;
               const activeConv = convs.find((c) => c.user && c.user.code === state.activeDmCode);
               const clearedDm = activeConv ? Math.max(0, Math.trunc(Number(activeConv.unread) || 0)) : 0;
               if (clearedDm > 0) {
@@ -4310,7 +4728,7 @@ function probeVideoDuration(file) {
                         </span>
                         <span style="min-width:0;flex:1">
                           <div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(u.nickname || u.code)}</div>
-                          <div style="font-size:11.5px;color:var(--ink-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.last_message || '')}</div>
+                          <div style="font-size:11.5px;color:var(--ink-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(stickerPreviewExcerpt(c.last_message || ''))}</div>
                         </span>
                       </span>
                       ${convUnread > 0 ? `<span class="nav-badge">${formatBadgeCount(convUnread)}</span>` : ''}
@@ -4326,9 +4744,33 @@ function probeVideoDuration(file) {
             renderMessagesView();
           }));
           const tb = $('#dm-thread-box', slot);
-          if (tb) tb.scrollTop = tb.scrollHeight;
+          if (tb) {
+            decorateStickerImages(tb);
+            tb.scrollTop = tb.scrollHeight;
+          }
           const vp = $('#dm-visit-peer', slot);
           if (vp) vp.addEventListener('click', () => openUserSpace(state.activeDmCode, 'moments'));
+          const dmStickerSlot = $('#dm-sticker-slot', slot);
+          const dmStickerBtn = $('#dm-sticker-toggle', slot);
+          const dmInput = $('#dm-send-input', slot);
+          if (dmStickerSlot && dmStickerBtn && dmInput) {
+            const dmStickerPop = createStickerPopover({
+              isLoggedIn: () => Boolean(state.user),
+              onRequireLogin: () => openAuthModal('login'),
+              onPickSticker: async (_st, token) => {
+                dmStickerPop.close();
+                try {
+                  await api.post('/api/messages', { to_code: state.activeDmCode, content: token });
+                  renderMessagesView();
+                } catch (err) { showToast(err.message, true); }
+              },
+              onPickEmoji: (emoji) => {
+                insertAtCursor(dmInput, emoji);
+              }
+            });
+            dmStickerSlot.appendChild(dmStickerPop.element);
+            dmStickerBtn.addEventListener('click', () => dmStickerPop.toggle());
+          }
           const df = $('#dm-send-form', slot);
           if (df) df.addEventListener('submit', async (e) => {
             e.preventDefault();
@@ -4594,7 +5036,7 @@ function probeVideoDuration(file) {
         await openPeekDrawer(act.postId, { fromRoute: true });
         return;
       }
-      closePeekDrawer({ restoreUrl: false });
+      closePeekDrawer({ restoreUrl: false, fromPopstate: true });
       if (act.type === 'feed') {
         state.activeBoardId = act.boardId;
         state.filters.q = act.sp.get('q') || '';
@@ -4626,7 +5068,7 @@ function probeVideoDuration(file) {
         state.activeBoardId = null;
         state.filters = { q: '', author: '', hasImage: false, sort: 'latest' };
         closePeekDrawer({ restoreUrl: false });
-        switchView('feed');
+        switchView('feed', { replace: true });
       }, { signal });
 
       $$('.pill-nav-btn, .mobile-dock-btn').forEach((btn) => {
@@ -4638,12 +5080,29 @@ function probeVideoDuration(file) {
             state.profileTab = 'moments';
           }
           if (target === 'admin') state.adminTab = 'overview';
-          switchView(target);
+          // 顶栏与移动端底栏一级 Tab 切换统一采用 replaceState，防止历史栈堆积导致手机侧滑/返回键无法直接退出
+          switchView(target, { replace: true });
         }, { signal });
       });
 
       $('#cmd-open-btn').addEventListener('click', openCommandPalette, { signal });
-      $('#top-msg-btn').addEventListener('click', () => { closePeekDrawer({ restoreUrl: false }); switchView('messages'); }, { signal });
+      const colorToggleBtn = $('#v5-color-toggle-btn');
+      if (colorToggleBtn) {
+        colorToggleBtn.addEventListener('click', () => {
+          const res = toggleDarkMode();
+          syncColorToggleUi();
+          showToast(res.isDark ? '已切换为深色夜间模式' : '已切换为浅色纸墨模式');
+        }, { signal });
+      }
+      const appearBtn = $('#v5-appearance-btn');
+      if (appearBtn) {
+        appearBtn.addEventListener('click', () => openAppearanceModal({ isLoggedIn: Boolean(state.user) }), { signal });
+      }
+      const footerAppearBtn = $('#v5-footer-appearance-btn');
+      if (footerAppearBtn) {
+        footerAppearBtn.addEventListener('click', () => openAppearanceModal({ isLoggedIn: Boolean(state.user) }), { signal });
+      }
+      $('#top-msg-btn').addEventListener('click', () => { closePeekDrawer({ restoreUrl: false }); switchView('messages', { replace: true }); }, { signal });
       $('#top-compose-btn').addEventListener('click', () => openPostComposer(), { signal });
       $('#v5-footer-theme-btn').addEventListener('click', requestSwitchClassic, { signal });
 
@@ -4673,7 +5132,7 @@ function probeVideoDuration(file) {
           const sharedModalRoot = document.getElementById('modal-root');
           if (sharedModalRoot && sharedModalRoot.innerHTML.trim()) return;
           if ($('#v5-lightbox-root')?.innerHTML.trim()) { closeLightbox(); return; }
-          if ($('#v5-modal-root')?.innerHTML.trim()) { closeModal(); return; }
+          if ($('#v5-modal-root')?.innerHTML.trim()) { void requestCloseModal(); return; }
           if (state.peekPostId !== null) { closePeekDrawer(); return; }
           if (state.announceOpen) {
             state.announceOpen = false;
@@ -4688,6 +5147,10 @@ function probeVideoDuration(file) {
         if (state.view === 'feed') syncBoardGlider();
       }, { signal });
 
+      window.addEventListener('aif:appearancechange', () => {
+        syncColorToggleUi();
+      }, { signal });
+
       window.addEventListener('aif:mailbox-changed', () => {
         loadAdminTodoBadge();
         loadUnreadCounts({ silent: true });
@@ -4699,8 +5162,22 @@ function probeVideoDuration(file) {
       }, { signal });
     }
 
-    export async function navigateV5(pathname = '/', search = '') {
+    export async function navigateV5(pathname = '/', search = '', { fromPopstate = false } = {}) {
       if (!v5Root) return;
+      if (fromPopstate && Date.now() < suppressPopstateUntil) {
+        suppressPopstateUntil = 0;
+        return;
+      }
+      if (fromPopstate) {
+        if ($('#v5-lightbox-root')?.innerHTML.trim()) {
+          closeLightbox({ fromPopstate: true });
+          return;
+        }
+        if ($('#v5-modal-root')?.innerHTML.trim()) {
+          await requestCloseModal({ fromPopstate: true });
+          return;
+        }
+      }
       await applyUrlNavigation(pathname, search);
     }
 
@@ -4720,6 +5197,10 @@ function probeVideoDuration(file) {
     export function unmountV5Gazette() {
       teardownAdminViewIfMounted();
       destroyGraphicsEngine();
+      if (activeModalCtrl && typeof activeModalCtrl.onCleanup === 'function') {
+        try { activeModalCtrl.onCleanup(); } catch {}
+      }
+      activeModalCtrl = null;
       if (onlineTimer) { clearInterval(onlineTimer); onlineTimer = null; }
       if (unreadTimer) { clearInterval(unreadTimer); unreadTimer = null; }
       if (mountController) { mountController.abort(); mountController = null; }
@@ -4756,6 +5237,7 @@ function probeVideoDuration(file) {
       mountController = new AbortController();
       initGraphicsEngine({ rootEl: v5Root, onToast: showToast });
       initEvents(mountController.signal);
+      syncColorToggleUi();
       v5Booted = true;
 
       // Apply initial URL view intent quickly with skeletons while bootstrapping session

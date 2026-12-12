@@ -15,8 +15,25 @@
       try {
         var t = String(localStorage.getItem('aif_ui_theme') || '').trim().toLowerCase() === 'classic' ? 'classic' : 'gazette';
         document.documentElement.setAttribute('data-ui-theme', t);
+        var pref = String(localStorage.getItem('aif_color_scheme') || 'light').trim().toLowerCase();
+        var valid = { light: 1, dark: 1, sepia: 1, forest: 1, auto: 1 };
+        if (!valid[pref]) pref = 'light';
+        var eff = pref === 'auto'
+          ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+          : pref;
+        var dark = eff === 'dark' || eff === 'forest';
+        document.documentElement.setAttribute('data-color-pref', pref);
+        document.documentElement.setAttribute('data-color-scheme', eff);
+        document.documentElement.setAttribute('data-color-mode', dark ? 'dark' : 'light');
+        var tc = document.querySelector('meta[name="theme-color"]');
+        var colors = { light: '#F7F5EF', dark: '#11161F', sepia: '#EDE4D0', forest: '#0F1A17' };
+        if (tc && colors[eff]) tc.setAttribute('content', colors[eff]);
+        var cs = document.querySelector('meta[name="color-scheme"]');
+        if (cs) cs.setAttribute('content', dark ? 'dark' : 'light');
       } catch (e) {
         document.documentElement.setAttribute('data-ui-theme', 'gazette');
+        document.documentElement.setAttribute('data-color-scheme', 'light');
+        document.documentElement.setAttribute('data-color-mode', 'light');
       }
     })();
   </script>
@@ -25,21 +42,22 @@
   <script defer src="/vendor/marked/marked.min.js"></script>
   <script defer src="/vendor/dompurify/purify.min.js"></script>
 
-  <link rel="stylesheet" href="/css/variables.css?v=20261129v1" />
-  <link rel="stylesheet" href="/css/layout.css?v=20261129v1" />
-  <link rel="stylesheet" href="/css/components.css?v=20261129v1" />
-  <link rel="stylesheet" href="/css/animations.css?v=20261129v1" />
-  <link rel="stylesheet" href="/css/v5-gazette.css?v=20261129v1" />
+  <link rel="stylesheet" href="/css/variables.css?v=20261212v1" />
+  <link rel="stylesheet" href="/css/layout.css?v=20261212v1" />
+  <link rel="stylesheet" href="/css/components.css?v=20261212v1" />
+  <link rel="stylesheet" href="/css/animations.css?v=20261212v1" />
+  <link rel="stylesheet" href="/css/v5-gazette.css?v=20261212v1" />
 
   <!-- HTTP/2 模块预加载：将首屏 ES 模块串行往返压缩至单次 RTT -->
-  <link rel="modulepreload" href="/js/app.js?v=20261129v1" />
+  <link rel="modulepreload" href="/js/app.js?v=20261212v1" />
   <link rel="modulepreload" href="/js/api/client.js" />
   <link rel="modulepreload" href="/js/utils/dom.js" />
   <link rel="modulepreload" href="/js/state.js" />
+  <link rel="modulepreload" href="/js/utils/appearance.js" />
   <link rel="modulepreload" href="/js/components/toast.js" />
   <link rel="modulepreload" href="/js/utils/router.js" />
   <link rel="modulepreload" href="/js/utils/vendorLoader.js" />
-  <link rel="modulepreload" href="/js/v5/gazetteApp.js?v=20261129v1" />
+  <link rel="modulepreload" href="/js/v5/gazetteApp.js?v=20261212v1" />
   <link rel="modulepreload" href="/js/v5/speechFrame.js?v=20261128v9" />
   <link rel="modulepreload" href="/js/v5/graphicsEngine.js" />
 </head>
@@ -67,6 +85,6 @@
   <div id="fx-root"></div>                                  <!-- +EXP 飘字 / 升级礼花 -->
   <div id="drawer-overlay" class="drawer-overlay" hidden></div>
 
-  <script type="module" src="/js/app.js?v=20261129v1"></script>
+  <script type="module" src="/js/app.js?v=20261212v1"></script>
 </body>
 </html>

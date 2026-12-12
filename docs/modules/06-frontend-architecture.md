@@ -84,4 +84,6 @@
 | `vendorLoader.js` | `hasMathSyntax`、`ensureKaTeX`、`ensureHighlightJs` | 单例 Promise 缓存，按需向 `<head>` 注入本地 `/vendor/katex/*` 与 `/vendor/highlight/*` 样式和脚本 |
 | `markdown.js` | `looksLikeMarkdown`、`renderMarkdown`、`enhanceMarkdownElement` | `marked`（GFM + 换行）→ `DOMPurify` 清洗（安全属性白名单，保留 `data-mention`）→ 异步按需调用 KaTeX 渲染公式与 Highlight.js 高亮代码块 |
 | `media.js` | `formatBytes`、`compressImageFile` | 浏览器端 Canvas 压缩图片（缩放尺寸 + 逐步下调质量至 ≤ 1 MB），适配上传上限 |
+| `drafts.js` | `postDraftKey`、`saveDraft`、`loadDraft`、`clearDraft`、`isDraftDirty`、`formatDraftClock` | 发帖 / 编辑草稿本地 `localStorage` 实时自动保存与恢复、脏状态判定 |
+| `appearance.js` | `COLOR_SCHEMES`、`getColorScheme`、`setColorScheme`、`toggleDarkMode`、`loadCustomAppearance`、`saveCustomAppearance`、`initAppearance` | 全局深色/护眼配色方案（`light` / `dark` / `sepia` / `forest` / `auto`）、背景色/背景图/字号/对比度与类 Obsidian 多片段 Custom CSS 实时注入（支持 `?safemode=1` 紧急禁用） |
 | `dom.js` | `escapeHtml`、`el`、`qs`、`qsa`、`clear`、`debounce`、`compactNumber`、`initials`、`formatDate`、`formatTime` | 零依赖 DOM 构造与时间/数字格式化工具 |

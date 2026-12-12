@@ -165,11 +165,11 @@ async function switchView(paint) {
 }
 
 /** 渲染当前地址对应的视图 */
-export async function renderRoute() {
+export async function renderRoute({ fromPopstate = false } = {}) {
   const token = (renderToken += 1);
   if (customRouteHandler) {
     teardownView();
-    const handled = await customRouteHandler(window.location.pathname, window.location.search);
+    const handled = await customRouteHandler(window.location.pathname, window.location.search, { fromPopstate });
     if (handled !== false) return;
     if (token !== renderToken) return;
   }
@@ -218,11 +218,23 @@ export async function renderRoute() {
 /* 跳转                                                                */
 /* ------------------------------------------------------------------ */
 
+const TOP_LEVEL_ROUTES = new Set(['home', 'board', 'friends', 'messages', 'settings', 'admin']);
+
 export function navigate(path, { replace = false } = {}) {
   const target = typeof path === 'string' && path ? path : '/';
   const current = window.location.pathname + window.location.search;
   if (target !== current) {
-    if (replace) window.history.replaceState({}, '', target);
+    const curPath = window.location.pathname || '/';
+    const targetPath = target.split('?')[0] || '/';
+    const curRoute = resolveRoute(curPath);
+    const nextRoute = resolveRoute(targetPath);
+    // 同一路由的查询参数筛选变化，或一级导航平级切换时使用 replaceState，避免移动端返回栈无限堆积
+    const shouldReplace = Boolean(
+      replace
+      || targetPath === curPath
+      || (TOP_LEVEL_ROUTES.has(curRoute.name) && TOP_LEVEL_ROUTES.has(nextRoute.name))
+    );
+    if (shouldReplace) window.history.replaceState({}, '', target);
     else window.history.pushState({}, '', target);
   }
   return renderRoute();

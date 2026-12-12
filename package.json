@@ -1,6 +1,6 @@
 {
   "name": "absolutely-intelligent-forum",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "license": "MIT",
   "type": "module",
   "description": "Absolutely Intelligent Forum — 原生 HTML/CSS/JS + Cloudflare Workers / Node 双运行时社区论坛",
